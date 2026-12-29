@@ -1,21 +1,28 @@
--- Blue Lock Rivals | painel client-side (executor)
+-- Blue Lock Rivals | painel v3 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local RS = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
+local conns = {}
+local alive = true
 
-local THEME = {
-	bg = Color3.fromRGB(16, 16, 20),
-	section = Color3.fromRGB(26, 26, 32),
-	btn = Color3.fromRGB(36, 36, 44),
-	btnHover = Color3.fromRGB(46, 46, 56),
-	on = Color3.fromRGB(0, 132, 255),
-	text = Color3.fromRGB(235, 235, 242),
-	sub = Color3.fromRGB(140, 140, 152),
+local function track(c) table.insert(conns, c) return c end
+
+local T = {
+	bg = Color3.fromRGB(14, 14, 18),
+	card = Color3.fromRGB(24, 24, 30),
+	cardHover = Color3.fromRGB(31, 31, 39),
+	stroke = Color3.fromRGB(44, 44, 54),
+	accent = Color3.fromRGB(0, 132, 255),
+	off = Color3.fromRGB(52, 52, 64),
+	text = Color3.fromRGB(236, 236, 244),
+	sub = Color3.fromRGB(128, 128, 142),
+	danger = Color3.fromRGB(230, 70, 80),
 }
 
 local state = {
@@ -24,172 +31,298 @@ local state = {
 	freeCam = false, size = 1,
 }
 
--- ============ GUI BASE ============
-local gui = Instance.new("ScreenGui")
-gui.Name = "BLRPanel"
-gui.ResetOnSpawn = false
-gui.Parent = (gethui and gethui()) or CoreGui
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	if parent then o.Parent = parent end
+	return o
+end
+local function corner(p, r) return new("UICorner", { CornerRadius = UDim.new(0, r) }, p) end
+local function stroke(p) return new("UIStroke", { Color = T.stroke, Thickness = 1 }, p) end
 
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(300, 480)
-main.Position = UDim2.new(0, 30, 0.5, -240)
-main.BackgroundColor3 = THEME.bg
-main.BorderSizePixel = 0
-main.Parent = gui
-Instance.new("UICorner", main).CornerRadius = UDim.new(0, 12)
+-- ============ JANELA ============
+local gui = new("ScreenGui", {
+	Name = "BLRPanel",
+	ResetOnSpawn = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, (gethui and gethui()) or CoreGui)
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 44)
-title.BackgroundTransparency = 1
-title.Text = "BLUE LOCK RIVALS"
-title.Font = Enum.Font.GothamBold
-title.TextSize = 16
-title.TextColor3 = THEME.text
-title.Parent = main
+local main = new("Frame", {
+	Size = UDim2.fromOffset(300, 500),
+	Position = UDim2.new(0, 30, 0.5, -250),
+	BackgroundColor3 = T.bg,
+	BorderSizePixel = 0,
+}, gui)
+corner(main, 14)
+stroke(main)
 
--- arrastar pelo título
+-- ============ MOSTRAR / ESCONDER ============
+local openBtn = new("TextButton", {
+	Size = UDim2.fromOffset(44, 44),
+	Position = UDim2.new(0, 30, 0.5, -250),
+	BackgroundColor3 = T.bg,
+	BorderSizePixel = 0,
+	AutoButtonColor = false,
+	Text = "BLR",
+	Font = Enum.Font.GothamBold,
+	TextSize = 12,
+	TextColor3 = T.accent,
+	Visible = false,
+}, gui)
+corner(openBtn, 12)
+stroke(openBtn)
+
+local setVisible
+setVisible = function(v)
+	main.Visible = v
+	openBtn.Visible = not v
+end
+openBtn.MouseButton1Click:Connect(function() setVisible(true) end)
+
+-- ============ CABEÇALHO ============
+local header = new("Frame", {
+	Size = UDim2.new(1, 0, 0, 52),
+	BackgroundTransparency = 1,
+}, main)
+
+new("TextLabel", {
+	Size = UDim2.new(1, -64, 0, 20),
+	Position = UDim2.fromOffset(16, 9),
+	BackgroundTransparency = 1,
+	Text = "BLUE LOCK RIVALS",
+	Font = Enum.Font.GothamBold,
+	TextSize = 14,
+	TextColor3 = T.text,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+new("TextLabel", {
+	Size = UDim2.new(1, -64, 0, 14),
+	Position = UDim2.fromOffset(16, 28),
+	BackgroundTransparency = 1,
+	Text = "painel",
+	Font = Enum.Font.Gotham,
+	TextSize = 11,
+	TextColor3 = T.sub,
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+local closeBtn = new("TextButton", {
+	Size = UDim2.fromOffset(28, 28),
+	Position = UDim2.new(1, -40, 0, 12),
+	BackgroundColor3 = T.card,
+	BorderSizePixel = 0,
+	AutoButtonColor = false,
+	Text = "✕",
+	Font = Enum.Font.GothamBold,
+	TextSize = 13,
+	TextColor3 = T.sub,
+}, header)
+corner(closeBtn, 8)
+closeBtn.MouseEnter:Connect(function() closeBtn.TextColor3 = T.danger end)
+closeBtn.MouseLeave:Connect(function() closeBtn.TextColor3 = T.sub end)
+
+-- arrastar pelo cabeçalho
 do
 	local dragging, dragStart, startPos
-	title.InputBegan:Connect(function(i)
+	header.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 then
 			dragging, dragStart, startPos = true, i.Position, main.Position
 		end
 	end)
-	UIS.InputChanged:Connect(function(i)
+	track(UIS.InputChanged:Connect(function(i)
 		if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
 			local d = i.Position - dragStart
 			main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
-	end)
-	UIS.InputEnded:Connect(function(i)
+	end))
+	track(UIS.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-	end)
+	end))
 end
 
-local list = Instance.new("ScrollingFrame")
-list.Position = UDim2.fromOffset(10, 50)
-list.Size = UDim2.new(1, -20, 1, -60)
-list.BackgroundTransparency = 1
-list.BorderSizePixel = 0
-list.ScrollBarThickness = 3
-list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-list.CanvasSize = UDim2.new(0, 0, 0, 0)
-list.Parent = main
+local body = new("ScrollingFrame", {
+	Position = UDim2.fromOffset(12, 58),
+	Size = UDim2.new(1, -24, 1, -70),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ScrollBarThickness = 2,
+	ScrollBarImageColor3 = T.accent,
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+}, main)
 
-local layout = Instance.new("UIListLayout", list)
-layout.Padding = UDim.new(0, 8)
-layout.SortOrder = Enum.SortOrder.LayoutOrder
+new("UIListLayout", {
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, body)
 
 -- ============ COMPONENTES ============
 local order = 0
-local function nextOrder() order += 1 return order end
+local function nxt() order += 1 return order end
 
-local function header(text)
-	local h = Instance.new("TextLabel")
-	h.Size = UDim2.new(1, -4, 0, 20)
-	h.BackgroundTransparency = 1
-	h.Text = text:upper()
-	h.Font = Enum.Font.GothamBold
-	h.TextSize = 11
-	h.TextColor3 = THEME.sub
-	h.TextXAlignment = Enum.TextXAlignment.Left
-	h.LayoutOrder = nextOrder()
-	h.Parent = list
+local function section(name)
+	new("TextLabel", {
+		Size = UDim2.new(1, -4, 0, 18),
+		BackgroundTransparency = 1,
+		Text = name:upper(),
+		Font = Enum.Font.GothamBold,
+		TextSize = 10,
+		TextColor3 = T.sub,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = nxt(),
+	}, body)
 end
 
-local function button(text, onClick, isToggle)
-	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(1, -4, 0, 38)
-	b.BackgroundColor3 = THEME.btn
-	b.BorderSizePixel = 0
-	b.AutoButtonColor = false
-	b.Text = text
-	b.Font = Enum.Font.GothamMedium
-	b.TextSize = 14
-	b.TextColor3 = THEME.text
-	b.LayoutOrder = nextOrder()
-	b.Parent = list
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 8)
+local function row(text, height)
+	local r = new("Frame", {
+		Size = UDim2.new(1, -4, 0, height or 40),
+		BackgroundColor3 = T.card,
+		BorderSizePixel = 0,
+		LayoutOrder = nxt(),
+	}, body)
+	corner(r, 10)
+	stroke(r)
+	new("TextLabel", {
+		Size = UDim2.new(1, -70, 0, 40),
+		Position = UDim2.fromOffset(12, 0),
+		BackgroundTransparency = 1,
+		Text = text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = T.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, r)
+	return r
+end
 
+local function toggle(text, onChange)
 	local on = false
-	b.MouseEnter:Connect(function()
-		if not on then b.BackgroundColor3 = THEME.btnHover end
+	local r = row(text)
+
+	local sw = new("Frame", {
+		Size = UDim2.fromOffset(38, 20),
+		Position = UDim2.new(1, -50, 0.5, -10),
+		BackgroundColor3 = T.off,
+		BorderSizePixel = 0,
+	}, r)
+	corner(sw, 10)
+
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(16, 16),
+		Position = UDim2.fromOffset(2, 2),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+	}, sw)
+	corner(knob, 8)
+
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, r)
+
+	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+	btn.MouseButton1Click:Connect(function()
+		on = not on
+		TweenService:Create(sw, ti, { BackgroundColor3 = on and T.accent or T.off }):Play()
+		TweenService:Create(knob, ti, { Position = on and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2) }):Play()
+		onChange(on)
 	end)
-	b.MouseLeave:Connect(function()
-		b.BackgroundColor3 = on and THEME.on or THEME.btn
-	end)
-	b.MouseButton1Click:Connect(function()
-		if isToggle then
-			on = not on
-			b.BackgroundColor3 = on and THEME.on or THEME.btn
-			onClick(on)
-		else
-			b.BackgroundColor3 = THEME.on
-			task.delay(0.15, function() b.BackgroundColor3 = THEME.btn end)
-			onClick()
-		end
-	end)
-	return b
 end
 
-local function slider(min, max, default, onChange)
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(1, -4, 0, 46)
-	frame.BackgroundColor3 = THEME.section
-	frame.BorderSizePixel = 0
-	frame.LayoutOrder = nextOrder()
-	frame.Parent = list
-	Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+local function action(text, cb)
+	local r = row(text)
+	new("TextLabel", {
+		Size = UDim2.fromOffset(20, 40),
+		Position = UDim2.new(1, -30, 0, 0),
+		BackgroundTransparency = 1,
+		Text = "›",
+		Font = Enum.Font.GothamBold,
+		TextSize = 20,
+		TextColor3 = T.accent,
+	}, r)
 
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.new(1, -16, 0, 18)
-	label.Position = UDim2.fromOffset(8, 4)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamMedium
-	label.TextSize = 13
-	label.TextColor3 = THEME.text
-	label.TextXAlignment = Enum.TextXAlignment.Left
-	label.Parent = frame
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+	}, r)
 
-	local bar = Instance.new("Frame")
-	bar.Position = UDim2.fromOffset(8, 28)
-	bar.Size = UDim2.new(1, -16, 0, 6)
-	bar.BackgroundColor3 = THEME.btn
-	bar.BorderSizePixel = 0
-	bar.Parent = frame
-	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+	btn.MouseEnter:Connect(function() r.BackgroundColor3 = T.cardHover end)
+	btn.MouseLeave:Connect(function() r.BackgroundColor3 = T.card end)
+	btn.MouseButton1Click:Connect(function()
+		TweenService:Create(r, TweenInfo.new(0.12), { BackgroundColor3 = T.accent }):Play()
+		task.delay(0.15, function()
+			if r.Parent then
+				TweenService:Create(r, TweenInfo.new(0.2), { BackgroundColor3 = T.card }):Play()
+			end
+		end)
+		cb()
+	end)
+end
 
-	local fill = Instance.new("Frame")
-	fill.BackgroundColor3 = THEME.on
-	fill.BorderSizePixel = 0
-	fill.Parent = bar
-	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+local function slider(text, min, max, default, onChange)
+	local r = new("Frame", {
+		Size = UDim2.new(1, -4, 0, 56),
+		BackgroundColor3 = T.card,
+		BorderSizePixel = 0,
+		LayoutOrder = nxt(),
+	}, body)
+	corner(r, 10)
+	stroke(r)
 
-	local dragging = false
-	local function setFromX(x)
-		local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-		local value = math.floor(min + rel * (max - min))
+	local label = new("TextLabel", {
+		Size = UDim2.new(1, -24, 0, 20),
+		Position = UDim2.fromOffset(12, 8),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = T.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	}, r)
+
+	local bar = new("Frame", {
+		Position = UDim2.fromOffset(12, 36),
+		Size = UDim2.new(1, -24, 0, 6),
+		BackgroundColor3 = T.off,
+		BorderSizePixel = 0,
+	}, r)
+	corner(bar, 3)
+
+	local fill = new("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		BackgroundColor3 = T.accent,
+		BorderSizePixel = 0,
+	}, bar)
+	corner(fill, 3)
+
+	local function apply(rel)
+		local v = math.floor(min + rel * (max - min))
 		fill.Size = UDim2.new(rel, 0, 1, 0)
-		label.Text = "Velocidade: " .. value
-		onChange(value)
+		label.Text = text .. ": " .. v
+		onChange(v)
 	end
 
+	local dragging = false
 	bar.InputBegan:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 then
 			dragging = true
-			setFromX(i.Position.X)
+			apply(math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1))
 		end
 	end)
-	UIS.InputChanged:Connect(function(i)
+	track(UIS.InputChanged:Connect(function(i)
 		if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
-			setFromX(i.Position.X)
+			apply(math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1))
 		end
-	end)
-	UIS.InputEnded:Connect(function(i)
+	end))
+	track(UIS.InputEnded:Connect(function(i)
 		if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
-	end)
+	end))
 
-	setFromX(bar.AbsolutePosition.X + bar.AbsoluteSize.X * ((default - min) / (max - min)))
+	apply((default - min) / (max - min))
 end
 
 -- ============ REMOTES ============
@@ -204,30 +337,26 @@ local function fire(remoteName, ...)
 end
 
 -- ============ SEÇÕES ============
-header("Jogador")
-button("Sem cooldown", function(on) state.noCooldown = on end, true)
-button("Estamina infinita", function(on) state.infStamina = on end, true)
-slider(16, 200, 16, function(v) state.speed = v end)
-button("Ativar velocidade", function(on) state.speedOn = on end, true)
+section("Jogador")
+toggle("Sem cooldown", function(on) state.noCooldown = on end)
+toggle("Estamina infinita", function(on) state.infStamina = on end)
+toggle("Ativar velocidade", function(on) state.speedOn = on end)
+slider("Velocidade", 16, 200, 16, function(v) state.speed = v end)
 
-header("Tamanho")
-button("Aumentar", function()
-	state.size = math.min(state.size + 0.1, 2)
-end)
-button("Diminuir", function()
-	state.size = math.max(state.size - 0.1, 0.5)
-end)
-button("Resetar tamanho", function() state.size = 1 end)
+section("Tamanho")
+action("Aumentar", function() state.size = math.min(state.size + 0.1, 2) end)
+action("Diminuir", function() state.size = math.max(state.size - 0.1, 0.5) end)
+action("Resetar tamanho", function() state.size = 1 end)
 
-header("Câmera")
-button("Câmera livre", function(on) state.freeCam = on end, true)
+section("Câmera")
+toggle("Câmera livre", function(on) state.freeCam = on end)
 
-header("Ações do servidor")
-button("Fluxo máximo", function() fire("FILL_FLOW_REMOTE") end)     -- // FILL: nome do remote
-button("Despertar", function() fire("FILL_AWAKEN_REMOTE") end)      -- // FILL: nome do remote
-button("Despertar secreto", function() fire("FILL_SECRET_REMOTE") end) -- // FILL: nome do remote
-button("Trocar personagem", function() fire("FILL_CHAR_REMOTE", "FILL_CHAR_NAME") end) -- // FILL
-button("Entregar painel", function() fire("FILL_GIVE_REMOTE") end)  -- // FILL: precisa de lado servidor
+section("Ações do servidor")
+action("Fluxo máximo", function() fire("FILL_FLOW_REMOTE") end)         -- // FILL: nome do remote
+action("Despertar", function() fire("FILL_AWAKEN_REMOTE") end)          -- // FILL: nome do remote
+action("Despertar secreto", function() fire("FILL_SECRET_REMOTE") end)  -- // FILL: nome do remote
+action("Trocar personagem", function() fire("FILL_CHAR_REMOTE", "FILL_CHAR_NAME") end) -- // FILL
+action("Entregar painel", function() fire("FILL_GIVE_REMOTE") end)      -- // FILL: precisa de lado servidor
 
 -- ============ LOOP ============
 local maxStamina
@@ -245,9 +374,10 @@ local function findValueContaining(word)
 end
 
 local yaw, pitch = 0, 0
-local function setCamType(t) camera.CameraType = t end
+local wasFree = false
 
-RunService.Heartbeat:Connect(function()
+track(RunService.Heartbeat:Connect(function()
+	if not alive then return end
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 
@@ -277,19 +407,22 @@ RunService.Heartbeat:Connect(function()
 			end
 		end
 	end
-end)
+end))
 
-local wasFree = false
-RunService.RenderStepped:Connect(function(dt)
+track(RunService.RenderStepped:Connect(function(dt)
+	if not alive then return end
 	if not state.freeCam then
-		if wasFree then setCamType(Enum.CameraType.Custom) wasFree = false end
+		if wasFree then
+			camera.CameraType = Enum.CameraType.Custom
+			wasFree = false
+		end
 		return
 	end
 	if not wasFree then
 		local lv = camera.CFrame.LookVector
 		yaw = math.atan2(-lv.X, -lv.Z)
 		pitch = math.asin(lv.Y)
-		setCamType(Enum.CameraType.Scriptable)
+		camera.CameraType = Enum.CameraType.Scriptable
 		wasFree = true
 	end
 
@@ -311,11 +444,39 @@ RunService.RenderStepped:Connect(function(dt)
 	local pos = camera.CFrame.Position
 	if move.Magnitude > 0 then pos += move.Unit * 60 * dt end
 	camera.CFrame = CFrame.new(pos) * rot
-end)
+end))
 
--- RightShift esconde/mostra o painel
-UIS.InputBegan:Connect(function(i, gp)
-	if not gp and i.KeyCode == Enum.KeyCode.RightShift then
-		main.Visible = not main.Visible
+-- ============ FECHAR / DESTRUIR ============
+local function destroy()
+	if not alive then return end
+	alive = false
+
+	for _, c in ipairs(conns) do c:Disconnect() end
+	table.clear(conns)
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		if state.speedOn then hum.WalkSpeed = 16 end
+		if hum:FindFirstChild("BodyHeightScale") then
+			hum.BodyHeightScale.Value = 1
+			hum.BodyWidthScale.Value = 1
+			hum.BodyDepthScale.Value = 1
+			hum.HeadScale.Value = 1
+		end
 	end
-end)
+
+	if wasFree then camera.CameraType = Enum.CameraType.Custom end
+	gui:Destroy()
+end
+
+-- ✕ só esconde; o BLR reabre
+closeBtn.MouseButton1Click:Connect(function() setVisible(false) end)
+
+-- RightShift esconde/mostra
+track(UIS.InputBegan:Connect(function(i, gp)
+	if not alive then return end
+	if not gp and i.KeyCode == Enum.KeyCode.RightShift then
+		setVisible(not main.Visible)
+	end
+end))
