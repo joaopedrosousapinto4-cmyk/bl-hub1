@@ -1,57 +1,76 @@
--- Lunyx remote spy: loga FireServer / InvokeServer com argumentos
-local function ser(v, depth)
-    depth = depth or 0
+
+-- Lunyx dumper: lê remotes, GUIs e valores do jogador (somente leitura)
+local out, count, MAX = {}, 0, 800
+
+local function add(s)
+    if count < MAX then
+        count += 1
+        out[count] = s
+    end
+end
+
+local function safeDescendants(root)
+    local ok, list = pcall(function() return root:GetDescendants() end)
+    return ok and list or {}
+end
+
+local function fmtVal(v)
     local t = typeof(v)
-    if t == "string" then
-        return string.format("%q", v)
-    elseif t == "Instance" then
-        return "<" .. v.ClassName .. " " .. v:GetFullName() .. ">"
-    elseif t == "table" then
-        if depth > 4 then return "{...}" end
-        local parts = {}
-        for k, val in pairs(v) do
-            table.insert(parts, "[" .. ser(k, depth + 1) .. "]=" .. ser(val, depth + 1))
+    if t == "Instance" then return v:GetFullName() end
+    return tostring(v)
+end
+
+-- 1) Remotes e módulos (ReplicatedStorage e serviços principais)
+local services = {
+    game:GetService("ReplicatedStorage"),
+    game:GetService("ServerScriptService"),
+    game:GetService("StarterGui"),
+    game:GetService("StarterPlayer"),
+}
+for _, svc in ipairs(services) do
+    for _, d in ipairs(safeDescendants(svc)) do
+        if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+            add("[REMOTE] " .. d.ClassName .. " " .. d:GetFullName())
+        elseif d:IsA("ModuleScript") then
+            add("[MODULE] " .. d:GetFullName())
         end
-        return "{" .. table.concat(parts, ", ") .. "}"
-    else
-        return tostring(v)
     end
 end
 
-local seen = {}
-local lines = {}
-
-local function log(self, method, args)
-    local key = self:GetFullName() .. method
-    local argStr = {}
-    for i = 1, args.n do
-        table.insert(argStr, ser(args[i]))
-    end
-    local line = string.format("[SPY] %s:%s(%s)", self:GetFullName(), method, table.concat(argStr, ", "))
-    if not seen[line] then
-        seen[line] = true
-        table.insert(lines, line)
-        print(line)
+-- 2) GUIs do jogador (com visibilidade)
+local player = game:GetService("Players").LocalPlayer
+local pgui = player and player:FindFirstChild("PlayerGui")
+if pgui then
+    for _, d in ipairs(safeDescendants(pgui)) do
+        if d:IsA("ScreenGui") then
+            add("[GUI] " .. d:GetFullName() .. " Enabled=" .. tostring(d.Enabled))
+        elseif d:IsA("GuiObject") and d.Name ~= "" then
+            local nm = d.Name:lower()
+            if nm:find("cc") or nm:find("spin") or nm:find("panel") or nm:find("unlock") or nm:find("reward") or nm:find("gacha") then
+                add("[GUI] " .. d.ClassName .. " " .. d:GetFullName() .. " Visible=" .. tostring(d.Visible))
+            end
+        end
     end
 end
 
-local old
-old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    local method = getnamecallmethod()
-    if not checkcaller() and typeof(self) == "Instance"
-        and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction"))
-        and (method == "FireServer" or method == "InvokeServer") then
-        log(self, method, table.pack(...))
+-- 3) Valores do jogador (leaderstats, atributos, Values)
+if player then
+    for _, d in ipairs(safeDescendants(player)) do
+        if d:IsA("ValueBase") then
+            add("[VAL] " .. d:GetFullName() .. " = " .. fmtVal(d.Value))
+        end
     end
-    return old(self, ...)
-end))
+    for name, value in pairs(player:GetAttributes()) do
+        add("[ATTR] Player." .. name .. " = " .. fmtVal(value))
+    end
+end
 
--- Copia tudo de uma vez quando você quiser (se o executor tiver setclipboard)
 _G.LunyxDump = function()
-    local out = table.concat(lines, "\n")
-    if setclipboard then setclipboard(out) end
-    print("[SPY] " .. #lines .. " chamadas copiadas")
-    return out
+    local text = table.concat(out, "\n")
+    if setclipboard then setclipboard(text) end
+    print("[DUMP] " .. count .. " linhas")
+    return text
 end
 
-print("[SPY] ativo. Faça os giros e abra o painel, depois rode LunyxDump()")
+_G.LunyxDump()
+print("[DUMP] pronto. Copie o conteúdo do clipboard ou rode LunyxDump() de novo.")
