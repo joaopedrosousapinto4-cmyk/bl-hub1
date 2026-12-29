@@ -1,187 +1,186 @@
--- remote spy: FireServer / InvokeServer (cliente -> servidor, com retorno)
--- e OnClientEvent (servidor -> cliente). buffer em _G.RemoteSpy.
-local Players = game:GetService("Players")
+-- remote spy leve (delta)
+local CoreGui = game:GetService("CoreGui")
 
-local CFG = {
-    filter = nil,          -- substring do caminho do remote (ex: "cc", "panel"). nil = tudo
-    maxDepth = 4,          -- profundidade de serialização de tabelas
-    maxItems = 30,         -- itens por tabela
-    traceLines = 3,        -- linhas de traceback por chamada (ajuda a achar quem chamou)
-    logToFile = true,
-    fileName = "remote_spy.log",
-    maxBuffer = 2000,      -- entradas mantidas em memória
-}
+local FILTER = ""      -- substring do caminho do remote. vazio = tudo
+local MAX_LINES = 150
+local MAX_ITEMS = 6
+local DEPTH = 2
 
-local buffer = {}
-local stats = {}          -- contagem por remote + método
-local hasAppend = typeof(appendfile) == "function"
+local lines = {}       -- { p = caminho, s = linha }
+local dirty = false
 
-local function serialize(v, depth, visited)
-    depth = depth or 0
-    visited = visited or {}
+local function ser(v, d)
+    d = d or 0
     local t = typeof(v)
     if t == "string" then
-        return ("string(%q)"):format(v)
-    elseif t == "number" or t == "boolean" then
-        return t .. "(" .. tostring(v) .. ")"
-    elseif t == "nil" then
-        return "nil"
+        return ("%q"):format(v:sub(1, 100))
     elseif t == "Instance" then
-        return "Instance(" .. v:GetFullName() .. ")"
-    elseif t == "EnumItem" then
-        return "Enum(" .. tostring(v) .. ")"
+        return v:GetFullName()
     elseif t == "table" then
-        if visited[v] then return "<cycle>" end
-        if depth >= CFG.maxDepth then return "{...}" end
-        visited[v] = true
-        local parts, n = {}, 0
-        for k, val in pairs(v) do
+        if d >= DEPTH then return "{..}" end
+        local p, n = {}, 0
+        for k, x in pairs(v) do
             n += 1
-            if n > CFG.maxItems then
-                table.insert(parts, "...")
-                break
-            end
-            table.insert(parts, "[" .. serialize(k, depth + 1, visited) .. "]="
-                .. serialize(val, depth + 1, visited))
+            if n > MAX_ITEMS then p[#p + 1] = ".." break end
+            p[#p + 1] = tostring(k) .. "=" .. ser(x, d + 1)
         end
-        visited[v] = nil
-        return "{" .. table.concat(parts, ", ") .. "}"
+        return "{" .. table.concat(p, ",") .. "}"
     end
-    return t .. "(" .. tostring(v) .. ")"
+    return tostring(v)
 end
 
-local function packArgs(...)
-    local n = select("#", ...)
+local function pack(...)
     local out = {}
-    for i = 1, n do
-        out[i] = serialize((select(i, ...)))
+    for i = 1, select("#", ...) do
+        out[i] = ser((select(i, ...)))
     end
-    return out, n
-end
-
-local function shortTrace()
-    local tb = debug.traceback("", 3) or ""
-    local lines = {}
-    for line in tb:gmatch("[^\n]+") do
-        table.insert(lines, (line:gsub("^%s+", "")))
-        if #lines >= CFG.traceLines then break end
-    end
-    return table.concat(lines, " <- ")
-end
-
-local function passesFilter(path)
-    if not CFG.filter then return true end
-    return path:lower():find(CFG.filter:lower(), 1, true) ~= nil
-end
-
-local function push(entry)
-    table.insert(buffer, entry)
-    if #buffer > CFG.maxBuffer then table.remove(buffer, 1) end
-
-    local key = entry.dir .. " " .. entry.method .. " " .. entry.path
-    stats[key] = (stats[key] or 0) + 1
-
-    local line = ("[%0.3f] %s %s %s args=%d | %s%s"):format(
-        entry.t, entry.dir, entry.method, entry.path, entry.n,
-        table.concat(entry.args, " | "),
-        entry.ret and (" => ret=" .. entry.ret) or ""
-    )
-    if entry.trace ~= "" then line = line .. "\n    trace: " .. entry.trace end
-
-    print("[spy] " .. line)
-    if CFG.logToFile and hasAppend then
-        appendfile(CFG.fileName, line .. "\n")
-    end
-end
-
-local function record(dir, method, remote, args, n, ret)
-    local path = remote:GetFullName()
-    if not passesFilter(path) then return end
-    push({
-        t = os.clock(),
-        dir = dir,
-        method = method,
-        path = path,
-        n = n,
-        args = args,
-        ret = ret,
-        trace = shortTrace(),
-    })
-end
-
--- cliente -> servidor
-local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    local method = getnamecallmethod()
-    if not checkcaller()
-        and (method == "FireServer" or method == "InvokeServer")
-        and typeof(self) == "Instance"
-        and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
-
-        local args, n = packArgs(...)
-        if method == "FireServer" then
-            record("C->S", method, self, args, n, nil)
-            return oldNamecall(self, ...)
-        else
-            local res = table.pack(oldNamecall(self, ...))
-            local retStr = {}
-            for i = 1, res.n do retStr[i] = serialize(res[i]) end
-            record("C->S", method, self, args, n, table.concat(retStr, ", "))
-            return table.unpack(res, 1, res.n)
-        end
-    end
-    return oldNamecall(self, ...)
-end))
-
--- servidor -> cliente (OnClientEvent)
-local watched = {}
-local function watch(obj)
-    if watched[obj] then return end
-    if obj:IsA("RemoteEvent") then
-        watched[obj] = true
-        obj.OnClientEvent:Connect(function(...)
-            local args, n = packArgs(...)
-            record("S->C", "OnClientEvent", obj, args, n, nil)
-        end)
-    end
-end
-
-for _, obj in ipairs(game:GetDescendants()) do watch(obj) end
-game.DescendantAdded:Connect(watch)
-
--- lista de remotes encontrados (pra mapear o que existe)
-local function dumpRemotes()
-    local out = {}
-    for _, obj in ipairs(game:GetDescendants()) do
-        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            if passesFilter(obj:GetFullName()) then
-                table.insert(out, obj.ClassName .. "  " .. obj:GetFullName())
-            end
-        end
-    end
-    table.sort(out)
     return out
 end
 
--- API pra consultar depois
-_G.RemoteSpy = {
-    cfg = CFG,
-    buffer = buffer,
-    stats = stats,
-    dumpRemotes = dumpRemotes,
-    clear = function()
-        table.clear(buffer)
-        table.clear(stats)
-    end,
-    -- filtra o buffer: _G.RemoteSpy.find("cc") devolve as entradas que batem
-    find = function(text)
-        local res = {}
-        for _, e in ipairs(buffer) do
-            if e.path:lower():find(text:lower(), 1, true) then table.insert(res, e) end
-        end
-        return res
-    end,
-}
+local function push(dir, method, path, args, ret)
+    local s = ("%s %s %s (%s)%s"):format(
+        dir, method, path, table.concat(args, " | "),
+        ret and (" => " .. ret) or ""
+    )
+    lines[#lines + 1] = { p = path, s = s }
+    if #lines > MAX_LINES then table.remove(lines, 1) end
+    dirty = true
+end
 
-for _, line in ipairs(dumpRemotes()) do print("[remote] " .. line) end
-print("[spy] ativo. filtro: " .. tostring(CFG.filter or "nenhum"))
+local function render()
+    local out, f = {}, FILTER:lower()
+    for _, e in ipairs(lines) do
+        if f == "" or e.p:lower():find(f, 1, true) then
+            out[#out + 1] = e.s
+        end
+    end
+    return table.concat(out, "\n")
+end
+
+-- cliente -> servidor
+local oldNC
+oldNC = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+    local m = getnamecallmethod()
+    if (m == "FireServer" or m == "InvokeServer")
+        and not checkcaller()
+        and typeof(self) == "Instance"
+        and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
+
+        local args = pack(...)
+        if m == "FireServer" then
+            push("C>S", m, self:GetFullName(), args)
+            return oldNC(self, ...)
+        end
+        local res = table.pack(oldNC(self, ...))
+        push("C>S", m, self:GetFullName(), args, ser(res[1]))
+        return table.unpack(res, 1, res.n)
+    end
+    return oldNC(self, ...)
+end))
+
+-- servidor -> cliente
+local seen = {}
+local function watch(o)
+    if seen[o] or not o:IsA("RemoteEvent") then return end
+    seen[o] = true
+    o.OnClientEvent:Connect(function(...)
+        push("S>C", "OnClientEvent", o:GetFullName(), pack(...))
+    end)
+end
+for _, o in ipairs(game:GetDescendants()) do watch(o) end
+game.DescendantAdded:Connect(watch)
+
+-- gui
+local function mk(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+
+local gui = mk("ScreenGui", { Name = "LiteSpy", ResetOnSpawn = false },
+    (gethui and gethui()) or CoreGui)
+
+local main = mk("Frame", {
+    Size = UDim2.fromOffset(460, 300),
+    Position = UDim2.fromOffset(20, 120),
+    BackgroundColor3 = Color3.fromRGB(25, 25, 25),
+    BorderSizePixel = 0,
+    Active = true,
+    Draggable = true,
+}, gui)
+
+local filterBox = mk("TextBox", {
+    Size = UDim2.fromOffset(240, 26),
+    Position = UDim2.fromOffset(6, 4),
+    BackgroundColor3 = Color3.fromRGB(40, 40, 40),
+    TextColor3 = Color3.new(1, 1, 1),
+    PlaceholderText = "filtro (ex: cc)",
+    Text = "",
+    ClearTextOnFocus = false,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    BorderSizePixel = 0,
+    Font = Enum.Font.Code,
+    TextSize = 14,
+}, main)
+
+local function btn(text, x, w, cb)
+    local b = mk("TextButton", {
+        Size = UDim2.fromOffset(w, 26),
+        Position = UDim2.fromOffset(x, 4),
+        BackgroundColor3 = Color3.fromRGB(55, 55, 55),
+        TextColor3 = Color3.new(1, 1, 1),
+        Text = text,
+        BorderSizePixel = 0,
+        Font = Enum.Font.Code,
+        TextSize = 14,
+    }, main)
+    b.MouseButton1Click:Connect(cb)
+    return b
+end
+
+btn("copiar", 252, 100, function()
+    if setclipboard then setclipboard(render()) end
+end)
+btn("limpar", 358, 96, function()
+    lines = {}
+    dirty = true
+end)
+
+local scroll = mk("ScrollingFrame", {
+    Size = UDim2.new(1, -12, 1, -42),
+    Position = UDim2.fromOffset(6, 36),
+    BackgroundColor3 = Color3.fromRGB(15, 15, 15),
+    BorderSizePixel = 0,
+    CanvasSize = UDim2.new(),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollBarThickness = 6,
+}, main)
+
+local log = mk("TextLabel", {
+    Size = UDim2.new(1, -8, 0, 0),
+    AutomaticSize = Enum.AutomaticSize.Y,
+    BackgroundTransparency = 1,
+    TextColor3 = Color3.fromRGB(200, 255, 200),
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextWrapped = true,
+    Text = "",
+    Font = Enum.Font.Code,
+    TextSize = 13,
+}, scroll)
+
+filterBox:GetPropertyChangedSignal("Text"):Connect(function()
+    FILTER = filterBox.Text
+    dirty = true
+end)
+
+-- atualiza a janela no máximo a cada 0.4s (evita pesar)
+task.spawn(function()
+    while task.wait(0.4) do
+        if dirty then
+            dirty = false
+            log.Text = render()
+        end
+    end
+end)
