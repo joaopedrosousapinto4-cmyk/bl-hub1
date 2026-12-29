@@ -1,4 +1,4 @@
--- Blue Lock Rivals | painel v11 (executor)
+-- Blue Lock Rivals | painel v12 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -41,7 +41,7 @@ local function resolve(path)
 	return node
 end
 
-local function fire(key, ...)
+local function fire(key)
 	local path = REMOTES[key]
 	if not path or string.find(path, "^FILL") then
 		warnLog("remote '" .. key .. "' ainda não configurado")
@@ -52,13 +52,13 @@ local function fire(key, ...)
 		warnLog("remote não encontrado: " .. path)
 		return
 	end
-	local ok, err = pcall(function(...)
+	local ok, err = pcall(function()
 		if r:IsA("RemoteEvent") then
-			r:FireServer(...)
+			r:FireServer()
 		elseif r:IsA("RemoteFunction") then
-			task.spawn(function(...) r:InvokeServer(...) end, ...)
+			task.spawn(function() r:InvokeServer() end)
 		end
-	end, ...)
+	end)
 	if ok then
 		log("enviado: " .. key)
 	else
@@ -80,7 +80,7 @@ end
 local state = {
 	speedOn = false, speed = 16,
 	infStamina = false, noCooldown = false,
-	freeCam = false, size = 1, appliedSize = 1,
+	freeCam = false, size = 1,
 }
 
 local T = {
@@ -355,9 +355,10 @@ local function build()
 		end)
 	end
 
-	local function slider(parent, text, min, max, default, onChange)
+	-- slider com barra arrastável (área de clique maior), botões - e + e passo fixo
+	local function slider(parent, text, min, max, step, default, onChange)
 		local r = new("Frame", {
-			Size = UDim2.new(1, -4, 0, 46),
+			Size = UDim2.new(1, -4, 0, 50),
 			BackgroundColor3 = T.card,
 			BorderSizePixel = 0,
 			LayoutOrder = nxt(),
@@ -366,7 +367,7 @@ local function build()
 		stroke(r)
 
 		local label = new("TextLabel", {
-			Size = UDim2.new(1, -24, 0, 18),
+			Size = UDim2.new(1, -80, 0, 18),
 			Position = UDim2.fromOffset(12, 6),
 			BackgroundTransparency = 1,
 			Font = Enum.Font.GothamMedium,
@@ -375,8 +376,24 @@ local function build()
 			TextXAlignment = Enum.TextXAlignment.Left,
 		}, r)
 
+		local function smallBtn(text2, x)
+			local b = new("TextButton", {
+				Size = UDim2.fromOffset(22, 18),
+				Position = UDim2.new(1, x, 0, 6),
+				BackgroundColor3 = T.off,
+				BorderSizePixel = 0,
+				AutoButtonColor = false,
+				Text = text2,
+				Font = Enum.Font.GothamBold,
+				TextSize = 13,
+				TextColor3 = T.text,
+			}, r)
+			corner(b, 5)
+			return b
+		end
+
 		local bar = new("Frame", {
-			Position = UDim2.fromOffset(12, 30),
+			Position = UDim2.fromOffset(12, 34),
 			Size = UDim2.new(1, -24, 0, 6),
 			BackgroundColor3 = T.off,
 			BorderSizePixel = 0,
@@ -390,46 +407,53 @@ local function build()
 		}, bar)
 		corner(fill, 3)
 
-		local function setRel(rel)
-			local v = math.floor(min + rel * (max - min))
-			fill.Size = UDim2.new(rel, 0, 1, 0)
+		local value = default
+
+		local function setValue(v)
+			v = math.clamp(math.floor(v / step + 0.5) * step, min, max)
+			value = v
+			fill.Size = UDim2.new((v - min) / (max - min), 0, 1, 0)
 			label.Text = text .. ": " .. v
 			onChange(v)
 		end
 
-		-- área de clique: a linha inteira do card
+		smallBtn("-", -58).MouseButton1Click:Connect(function() setValue(value - step) end)
+		smallBtn("+", -30).MouseButton1Click:Connect(function() setValue(value + step) end)
+
+		-- área de arrasto: faixa de 20px em volta da barra
 		local hit = new("TextButton", {
-			Size = UDim2.fromScale(1, 1),
+			Position = UDim2.fromOffset(12, 26),
+			Size = UDim2.new(1, -24, 0, 22),
 			BackgroundTransparency = 1,
 			Text = "",
 			AutoButtonColor = false,
+			ZIndex = 2,
 		}, r)
 
 		local dragging = false
-		local function fromMouse(x)
+		local function fromX(x)
 			if bar.AbsoluteSize.X <= 0 then return end
-			setRel(math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1))
+			local rel = math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+			setValue(min + rel * (max - min))
 		end
 		hit.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				dragging = true
-				fromMouse(i.Position.X)
+				fromX(i.Position.X)
 			end
 		end)
 		track(UIS.InputChanged:Connect(function(i)
-			if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
-				fromMouse(i.Position.X)
+			if dragging and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+				fromX(i.Position.X)
 			end
 		end))
 		track(UIS.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+				dragging = false
+			end
 		end))
 
-		-- valor inicial sem depender de AbsoluteSize
-		local rel0 = (default - min) / (max - min)
-		fill.Size = UDim2.new(rel0, 0, 1, 0)
-		label.Text = text .. ": " .. default
-		onChange(default)
+		setValue(default)
 	end
 
 	-- COLUNA 1: JOGADOR
@@ -437,7 +461,7 @@ local function build()
 	toggle(colJogador, "Sem cooldown", function(on) state.noCooldown = on end)
 	toggle(colJogador, "Estamina infinita", function(on) state.infStamina = on end)
 	toggle(colJogador, "Ativar velocidade", function(on) state.speedOn = on end)
-	slider(colJogador, "Velocidade", 16, 200, 16, function(v) state.speed = v end)
+	slider(colJogador, "Velocidade", 16, 200, 5, 16, function(v) state.speed = v end)
 
 	-- COLUNA 2: TAMANHO E CÂMERA
 	local function setSize(v)
@@ -470,21 +494,17 @@ if not ok then
 	return
 end
 
--- ============ LOOP DE PERSONAGEM ============
--- procura NumberValue/IntValue pelo nome; cacheia e só refaz a busca a cada 1s quando falha
-local cache, misses = {}, {}
+-- ============ UTIL: NÚMEROS E COOLDOWNS ============
+local cache = {}
 local function findNum(word)
 	local c = cache[word]
 	if c and c.Parent then return c end
 	cache[word] = nil
-	if misses[word] and os.clock() - misses[word] < 1 then return nil end
-
 	local roots = {}
 	if player.Character then table.insert(roots, player.Character) end
 	local ls = player:FindFirstChild("leaderstats")
 	if ls then table.insert(roots, ls) end
 	table.insert(roots, player)
-
 	for _, root in ipairs(roots) do
 		for _, d in ipairs(root:GetDescendants()) do
 			if (d:IsA("NumberValue") or d:IsA("IntValue")) and string.find(string.lower(d.Name), word, 1, true) then
@@ -493,12 +513,27 @@ local function findNum(word)
 			end
 		end
 	end
-	misses[word] = os.clock()
 	return nil
 end
 
+-- zera atributos e valores numéricos com "cool" no nome
+local function zeroCooldowns(root)
+	if not root then return end
+	for name, val in pairs(root:GetAttributes()) do
+		if type(val) == "number" and string.find(string.lower(name), "cool", 1, true) then
+			pcall(root.SetAttribute, root, name, 0)
+		end
+	end
+	for _, d in ipairs(root:GetDescendants()) do
+		if (d:IsA("NumberValue") or d:IsA("IntValue")) and string.find(string.lower(d.Name), "cool", 1, true) then
+			d.Value = 0
+		end
+	end
+end
+
+-- ============ LOOP DE PERSONAGEM ============
 local staminaMax
-local cdTimer = 0
+local loopT = 0
 local loopWarned = false
 
 track(RunService.Heartbeat:Connect(function(dt)
@@ -506,22 +541,12 @@ track(RunService.Heartbeat:Connect(function(dt)
 		local char = player.Character
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
 
-		if hum then
-			if state.speedOn then hum.WalkSpeed = state.speed end
-
-			local h = hum:FindFirstChild("BodyHeightScale")
-			if h and state.appliedSize ~= state.size then
-				h.Value = state.size
-				local w = hum:FindFirstChild("BodyWidthScale")
-				local d = hum:FindFirstChild("BodyDepthScale")
-				local hd = hum:FindFirstChild("HeadScale")
-				if w then w.Value = state.size end
-				if d then d.Value = state.size end
-				if hd then hd.Value = state.size end
-				state.appliedSize = state.size
-			end
+		-- velocidade: aplica sempre que ligada (o jogo pode resetar)
+		if hum and state.speedOn and hum.WalkSpeed ~= state.speed then
+			hum.WalkSpeed = state.speed
 		end
 
+		-- estamina
 		if state.infStamina then
 			local st = findNum("stamina")
 			if st then
@@ -532,19 +557,36 @@ track(RunService.Heartbeat:Connect(function(dt)
 			staminaMax = nil
 		end
 
-		cdTimer += dt
-		if state.noCooldown and char and cdTimer >= 0.5 then
-			cdTimer = 0
-			for _, d in ipairs(char:GetDescendants()) do
-				if (d:IsA("NumberValue") or d:IsA("IntValue")) and string.find(string.lower(d.Name), "cooldown", 1, true) then
-					d.Value = 0
+		-- a cada 0.5s: cooldown e tamanho
+		loopT += dt
+		if loopT >= 0.5 then
+			loopT = 0
+
+			if state.noCooldown then
+				zeroCooldowns(char)
+				zeroCooldowns(player)
+				zeroCooldowns(player:FindFirstChild("leaderstats"))
+			end
+
+			if hum then
+				local targets = {
+					BodyHeightScale = state.size,
+					BodyWidthScale = state.size,
+					BodyDepthScale = state.size,
+					HeadScale = state.size,
+				}
+				for name, target in pairs(targets) do
+					local sc = hum:FindFirstChild(name)
+					if sc and sc:IsA("NumberValue") and math.abs(sc.Value - target) > 0.001 then
+						sc.Value = target
+					end
 				end
 			end
 		end
 	end)
 	if not okLoop and not loopWarned then
 		loopWarned = true
-		warnLog("loop de personagem: " .. tostring(errLoop))
+		warnLog("loop: " .. tostring(errLoop))
 	end
 end))
 
