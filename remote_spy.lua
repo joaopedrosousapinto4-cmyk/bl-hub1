@@ -1,315 +1,113 @@
--- Blue Lock Rivals | Lunyx Hub v2 (remotes reais)
--- Executar: loadstring(game:HttpGet("SUA_URL_RAW"))()
-
-if getgenv and getgenv().LunyxBL then
-    pcall(getgenv().LunyxBL)
-end
-
+-- Remote spy + localizador de painel | Delta (precisa de hookmetamethod, getnamecallmethod, checkcaller)
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UIS = game:GetService("UserInputService")
-local VirtualUser = game:GetService("VirtualUser")
-local lp = Players.LocalPlayer
+local CoreGui = game:GetService("CoreGui")
+local LP = Players.LocalPlayer
 
-local CFG = {
-    BallKeyword = "ball",            -- FILL: nome exato da bola se a heuristica falhar
-    GoalKeywords = {"goal", "net"},  -- FILL: nomes exatos dos gols se necessario
-    Power = 110,                     -- maximo visto no log
-    ShotRange = 14,                  -- distancia da bola pra auto-chute
-    ShotDelay = 0.35,
-    DribbleDelay = 0.4,
-    MagnetRange = 60,
-    WalkSpeed = 50,
-    JumpPower = 70,
-}
+-- FILL: nome(s) exato(s) do painel CC, obtidos pelo scanner abaixo
+local PANEL_NAMES = {}
+local BLOCK = {}            -- [remote] = true para silenciar spam (ex.: remotes de movimento)
+local MAX_LOG = 300
 
-local State = {
-    AutoShoot = false, Magnet = false, Stamina = false, DribbleSpam = false,
-    Speed = false, InfJump = false, Noclip = false, ESP = false,
-}
-
-local alive = true
-local conns, highlights = {}, {}
-local lastDribbleArgs = nil
-
--- ===== remotes =====
-local function path(p)
-    local cur = game
-    for part in string.gmatch(p, "[^%.]+") do
-        cur = cur and cur:FindFirstChild(part)
-    end
-    return cur
-end
-
-local BS = "ReplicatedStorage.Packages.Knit.Services.BallService.RE."
-local Shoot = path(BS .. "Shoot")
-local HasShot = path(BS .. "HasShot")
-local SetHold = path(BS .. "SetIsHoldingShoot")
-local Dribble = path(BS .. "Dribble")
-local Stamina = path("ReplicatedStorage.Packages.Knit.Services.StaminaService.RE.DecreaseStamina")
-
--- ===== helpers =====
-local function root() local c = lp.Character return c and c:FindFirstChild("HumanoidRootPart") end
-local function hum() local c = lp.Character return c and c:FindFirstChildOfClass("Humanoid") end
-
-local ballCache, lastScan = nil, 0
-local function findBall()
-    if ballCache and ballCache.Parent then return ballCache end
-    if tick() - lastScan < 1 then return nil end
-    lastScan = tick()
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") and string.find(string.lower(d.Name), CFG.BallKeyword, 1, true) then
-            local inChar = false
-            for _, pl in ipairs(Players:GetPlayers()) do
-                if pl.Character and d:IsDescendantOf(pl.Character) then inChar = true break end
-            end
-            if not inChar then ballCache = d return d end
-        end
-    end
-    return nil
-end
-
-local function findEnemyGoal()
-    local r = root()
-    if not r then return nil end
-    local best, bestDist = nil, -1
-    for _, d in ipairs(workspace:GetDescendants()) do
-        if d:IsA("BasePart") then
-            local n = string.lower(d.Name)
-            for _, k in ipairs(CFG.GoalKeywords) do
-                if string.find(n, k, 1, true) then
-                    local dist = (d.Position - r.Position).Magnitude
-                    if dist > bestDist then best, bestDist = d, dist end
-                    break
-                end
-            end
-        end
-    end
-    return best -- gol mais distante de voce
-end
-
-local function shootAt(dir)
-    if not (Shoot and SetHold and HasShot) then return end
-    SetHold:FireServer(true)
-    SetHold:FireServer(false)
-    Shoot:FireServer(CFG.Power, nil, nil, dir.X, dir.Y, dir.Z)
-    HasShot:FireServer(true)
-end
-
-local function goalDir(ball)
-    local g = findEnemyGoal()
-    if g and ball then return (g.Position - ball.Position).Unit end
-    return workspace.CurrentCamera.CFrame.LookVector
-end
-
-local function touch(ball)
-    local r = root()
-    if r and firetouchinterest then
-        pcall(function() firetouchinterest(ball, r, 0) firetouchinterest(ball, r, 1) end)
-    end
-end
-
--- ===== hook: stamina infinita + captura do Dribble =====
-local hooked = false
-if hookmetamethod and getnamecallmethod and newcclosure then
-    local old
-    old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if alive and not checkcaller() and getnamecallmethod() == "FireServer" and typeof(self) == "Instance" then
-            if State.Stamina and self == Stamina then return end
-            if self == Dribble then lastDribbleArgs = table.pack(...) end
-        end
-        return old(self, ...)
-    end))
-    hooked = true
-end
-
--- ===== loops =====
-local lastShot, lastDrib = 0, 0
-conns[#conns + 1] = RunService.Heartbeat:Connect(function()
-    local r, h = root(), hum()
-    if not r then return end
-
-    if State.Speed and h then
-        h.WalkSpeed = CFG.WalkSpeed
-        h.UseJumpPower = true
-        h.JumpPower = CFG.JumpPower
-    end
-
-    if State.DribbleSpam and Dribble and lastDribbleArgs and tick() - lastDrib > CFG.DribbleDelay then
-        lastDrib = tick()
-        Dribble:FireServer(table.unpack(lastDribbleArgs, 1, lastDribbleArgs.n))
-    end
-
-    if not (State.Magnet or State.AutoShoot) then return end
-    local ball = findBall()
-    if not ball then return end
-    local dist = (ball.Position - r.Position).Magnitude
-
-    if State.Magnet and dist < CFG.MagnetRange then
-        pcall(function()
-            ball.CFrame = r.CFrame * CFrame.new(0, -2.5, -3.5)
-            ball.AssemblyLinearVelocity = Vector3.zero
-        end)
-        touch(ball)
-    end
-
-    if State.AutoShoot and dist < CFG.ShotRange and tick() - lastShot > CFG.ShotDelay then
-        lastShot = tick()
-        shootAt(goalDir(ball))
-    end
-end)
-
-conns[#conns + 1] = RunService.Stepped:Connect(function()
-    if State.Noclip and lp.Character then
-        for _, p in ipairs(lp.Character:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
-        end
-    end
-end)
-
-conns[#conns + 1] = UIS.JumpRequest:Connect(function()
-    if State.InfJump and hum() then hum():ChangeState(Enum.HumanoidStateType.Jumping) end
-end)
-
-conns[#conns + 1] = lp.Idled:Connect(function()
-    VirtualUser:CaptureController()
-    VirtualUser:ClickButton2(Vector2.new())
-end)
-
--- ===== ESP =====
-local function clearESP()
-    for _, h in pairs(highlights) do pcall(function() h:Destroy() end) end
-    highlights = {}
-end
-
-local function refreshESP()
-    clearESP()
-    if not State.ESP then return end
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= lp and pl.Character then
-            local hl = Instance.new("Highlight")
-            hl.FillTransparency = 0.6
-            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-            hl.FillColor = (pl.Team and lp.Team and pl.Team == lp.Team)
-                and Color3.fromRGB(60, 200, 90) or Color3.fromRGB(230, 50, 50)
-            hl.Adornee = pl.Character
-            hl.Parent = pl.Character
-            highlights[pl] = hl
-        end
-    end
-end
-
-task.spawn(function()
-    while alive and task.wait(3) do
-        if State.ESP then refreshESP() end
-    end
-end)
-
--- ===== GUI =====
+-- GUI do log
 local gui = Instance.new("ScreenGui")
-gui.Name = "LunyxBL"
-gui.ResetOnSpawn = false
-gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+gui.Name = "RSpy"; gui.ResetOnSpawn = false
+pcall(function() gui.Parent = CoreGui end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
 
 local frame = Instance.new("Frame", gui)
-frame.Size = UDim2.fromOffset(200, 320)
-frame.Position = UDim2.fromOffset(20, 70)
-frame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
-frame.BorderSizePixel = 0
-frame.Active = true
-frame.Draggable = true
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+frame.Size = UDim2.fromOffset(460, 280); frame.Position = UDim2.fromOffset(20, 60)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24); frame.Active = true; frame.Draggable = true
 
-local title = Instance.new("TextLabel", frame)
-title.Size = UDim2.new(1, -36, 0, 28)
-title.Position = UDim2.fromOffset(8, 0)
-title.BackgroundTransparency = 1
-title.Text = "Blue Lock v2 | Lunyx"
-title.TextColor3 = Color3.fromRGB(120, 170, 255)
-title.Font = Enum.Font.GothamBold
-title.TextSize = 14
-title.TextXAlignment = Enum.TextXAlignment.Left
+local list = Instance.new("ScrollingFrame", frame)
+list.Size = UDim2.new(1, -8, 1, -34); list.Position = UDim2.fromOffset(4, 30)
+list.BackgroundTransparency = 1; list.CanvasSize = UDim2.new()
+list.AutomaticCanvasSize = Enum.AutomaticSize.Y
+local layout = Instance.new("UIListLayout", list)
 
-local body = Instance.new("ScrollingFrame", frame)
-body.Size = UDim2.new(1, 0, 1, -30)
-body.Position = UDim2.fromOffset(0, 30)
-body.BackgroundTransparency = 1
-body.BorderSizePixel = 0
-body.ScrollBarThickness = 3
-body.AutomaticCanvasSize = Enum.AutomaticSize.Y
-body.CanvasSize = UDim2.new()
-local layout = Instance.new("UIListLayout", body)
-layout.Padding = UDim.new(0, 4)
-layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-
-local mini = Instance.new("TextButton", frame)
-mini.Size = UDim2.fromOffset(24, 24)
-mini.Position = UDim2.new(1, -28, 0, 2)
-mini.Text = "-"
-mini.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
-mini.TextColor3 = Color3.new(1, 1, 1)
-mini.Font = Enum.Font.GothamBold
-Instance.new("UICorner", mini)
-local open = true
-mini.MouseButton1Click:Connect(function()
-    open = not open
-    body.Visible = open
-    frame.Size = open and UDim2.fromOffset(200, 320) or UDim2.fromOffset(200, 28)
-end)
-
-local function styleBtn(b)
-    b.Size = UDim2.new(1, -16, 0, 28)
-    b.BackgroundColor3 = Color3.fromRGB(35, 35, 46)
-    b.TextColor3 = Color3.fromRGB(220, 220, 230)
-    b.Font = Enum.Font.Gotham
-    b.TextSize = 13
-    b.Parent = body
-    Instance.new("UICorner", b)
+local function btn(text, x, cb)
+    local b = Instance.new("TextButton", frame)
+    b.Size = UDim2.fromOffset(100, 24); b.Position = UDim2.fromOffset(x, 3)
+    b.Text = text; b.TextColor3 = Color3.new(1, 1, 1)
+    b.BackgroundColor3 = Color3.fromRGB(45, 45, 55); b.MouseButton1Click:Connect(cb)
 end
 
-local function toggle(label, key, onChange)
-    local b = Instance.new("TextButton")
-    styleBtn(b)
-    b.Text = label .. ": OFF"
-    b.MouseButton1Click:Connect(function()
-        State[key] = not State[key]
-        b.Text = label .. (State[key] and ": ON" or ": OFF")
-        b.BackgroundColor3 = State[key] and Color3.fromRGB(40, 110, 70) or Color3.fromRGB(35, 35, 46)
-        if onChange then onChange(State[key]) end
-    end)
+local lines = {}
+local function addLog(text)
+    local l = Instance.new("TextButton", list)
+    l.Size = UDim2.new(1, 0, 0, 18); l.TextXAlignment = Enum.TextXAlignment.Left
+    l.BackgroundTransparency = 1; l.TextColor3 = Color3.fromRGB(200, 220, 255)
+    l.Font = Enum.Font.Code; l.TextSize = 12; l.Text = text; l.TextTruncate = Enum.TextTruncate.AtEnd
+    l.MouseButton1Click:Connect(function() if setclipboard then setclipboard(text) end end)
+    table.insert(lines, l)
+    if #lines > MAX_LOG then table.remove(lines, 1):Destroy() end
+    list.CanvasPosition = Vector2.new(0, 1e6)
+end
+btn("Limpar", 4, function() for _, l in ipairs(lines) do l:Destroy() end table.clear(lines) end)
+btn("Scan painel", 108, function() _G.__ScanPanels() end)
+btn("Abrir painel", 212, function() _G.__OpenPanels() end)
+
+-- serialização segura de argumentos
+local function ser(v, depth)
+    depth = depth or 0
+    local t = typeof(v)
+    if t == "string" then return string.format("%q", v)
+    elseif t == "Instance" then return v:GetFullName()
+    elseif t == "table" then
+        if depth > 2 then return "{...}" end
+        local out, n = {}, 0
+        for k, x in pairs(v) do
+            n += 1; if n > 8 then out[#out + 1] = "..."; break end
+            out[#out + 1] = "[" .. tostring(k) .. "]=" .. ser(x, depth + 1)
+        end
+        return "{" .. table.concat(out, ", ") .. "}"
+    else return tostring(v) end
 end
 
-local function action(label, fn)
-    local b = Instance.new("TextButton")
-    styleBtn(b)
-    b.Text = label
-    b.BackgroundColor3 = Color3.fromRGB(45, 60, 100)
-    b.MouseButton1Click:Connect(fn)
+-- hook do __namecall
+local old
+old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+    local method = getnamecallmethod()
+    if not checkcaller() and typeof(self) == "Instance"
+        and (method == "FireServer" or method == "InvokeServer") and not BLOCK[self] then
+        local args = table.pack(...)
+        local parts = {}
+        for i = 1, args.n do parts[i] = ser(args[i]) end
+        task.defer(addLog, string.format("%s:%s(%s)", self:GetFullName(), method, table.concat(parts, ", ")))
+    end
+    return old(self, ...)
+end))
+
+-- scanner: lista candidatos a painel (nomes com panel/admin/cc/command)
+local function matches(name)
+    local n = name:lower()
+    return n:find("panel") or n:find("admin") or n:find("command") or n:match("^cc") or n:match("_cc") or n:match("cc$")
 end
 
-action("Chutar no gol (110)", function()
-    local ball = findBall()
-    shootAt(goalDir(ball))
-end)
-action("Chutar na mira (110)", function()
-    shootAt(workspace.CurrentCamera.CFrame.LookVector)
-end)
-toggle("Auto Shoot", "AutoShoot")
-toggle("Ball Magnet", "Magnet")
-toggle("Stamina Inf" .. (hooked and "" or " (sem hook)"), "Stamina")
-toggle("Dribble Spam", "DribbleSpam")
-toggle("Speed/Jump", "Speed", function(on)
-    if not on and hum() then hum().WalkSpeed = 16 hum().JumpPower = 50 end
-end)
-toggle("Inf Jump", "InfJump")
-toggle("Noclip", "Noclip")
-toggle("ESP", "ESP", function() refreshESP() end)
-
-if getgenv then
-    getgenv().LunyxBL = function()
-        alive = false
-        for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-        clearESP()
-        pcall(function() gui:Destroy() end)
+function _G.__ScanPanels()
+    local roots = { LP:WaitForChild("PlayerGui"), game:GetService("ReplicatedStorage"), game:GetService("StarterGui") }
+    for _, r in ipairs(roots) do
+        for _, d in ipairs(r:GetDescendants()) do
+            if (d:IsA("ScreenGui") or d:IsA("Frame") or d:IsA("ModuleScript") or d:IsA("RemoteEvent") or d:IsA("RemoteFunction"))
+                and matches(d.Name) then
+                addLog("[scan] " .. d.ClassName .. " " .. d:GetFullName())
+            end
+        end
     end
 end
+
+-- abre só os painéis listados em PANEL_NAMES (client-side)
+function _G.__OpenPanels()
+    if #PANEL_NAMES == 0 then addLog("[painel] PANEL_NAMES vazio: use o scanner e preencha") return end
+    local set = {}
+    for _, n in ipairs(PANEL_NAMES) do set[n] = true end
+    local opened = 0
+    for _, d in ipairs(LP.PlayerGui:GetDescendants()) do
+        if set[d.Name] then
+            if d:IsA("ScreenGui") then d.Enabled = true; opened += 1
+            elseif d:IsA("GuiObject") then d.Visible = true; opened += 1 end
+        end
+    end
+    addLog("[painel] abertos: " .. opened)
+end
+
+addLog("[spy] ativo. clique em uma linha para copiar.")
