@@ -1,240 +1,197 @@
--- Lunyx: RemoteSpy + input timeline (executor, LocalScript).
+-- Lunyx | Remote Spy · Blue Lock Rivals · Delta (touch)
+if getgenv().LunyxSpy then return end
+getgenv().LunyxSpy = true
+
 local Players = game:GetService("Players")
-local RS = game:GetService("ReplicatedStorage")
-local WS = game:GetService("Workspace")
-local UIS = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
-local player = Players.LocalPlayer
+local StarterGui = game:GetService("StarterGui")
 
 local MAX_DEPTH = 6
-local MAX_LINES = 1500
-local MAX_STR = 200
+local MAX_TABLE = 100
+local MAX_LOG = 300
 
-local t0 = os.clock()
-local lines = {}
 local recording = true
-local dirty = false
+local autoCopy = false
+local entries = {}
+local seen = {}
+local last
 
-local function stamp()
-    return string.format("t+%08.3f", os.clock() - t0)
-end
-
-local function ser(v, depth, seen)
-    depth = depth or 0
-    seen = seen or {}
-    local t = typeof(v)
-    if t == "string" then
-        if #v > MAX_STR then v = v:sub(1, MAX_STR) .. "..." end
-        return string.format("%q", v)
-    elseif t == "Instance" then
-        return "<" .. v.ClassName .. "> " .. v:GetFullName()
-    elseif t == "table" then
-        if seen[v] then return "<ciclo>" end
-        if depth >= MAX_DEPTH then return "{...}" end
-        seen[v] = true
-        local parts = {}
-        for k, val in pairs(v) do
-            parts[#parts + 1] = "[" .. ser(k, depth + 1, seen) .. "]=" .. ser(val, depth + 1, seen)
-        end
-        seen[v] = nil
-        return "{" .. table.concat(parts, ", ") .. "}"
-    end
-    return t .. "(" .. tostring(v) .. ")"
-end
-
-local function packStr(p)
-    local out = {}
-    for i = 1, p.n do
-        out[i] = ser(p[i])
-    end
-    return table.concat(out, ", ")
-end
-
-local function push(tag, line)
-    if not recording then return end
-    lines[#lines + 1] = stamp() .. " [" .. tag .. "] " .. line
-    if #lines > MAX_LINES then table.remove(lines, 1) end
-    dirty = true
-end
-
--- 1) Saída do cliente: FireServer / InvokeServer
-local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    local method = getnamecallmethod()
-    local isRemote = (method == "FireServer" or method == "InvokeServer")
-        and typeof(self) == "Instance"
-        and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction"))
-
-    if not isRemote or checkcaller() then
-        return oldNamecall(self, ...)
-    end
-
-    local args = table.pack(...)
-    local res = table.pack(oldNamecall(self, ...))
-
+local function notify(text)
     pcall(function()
-        local line = self:GetFullName() .. ":" .. method .. "(" .. packStr(args) .. ")"
-        if method == "InvokeServer" then
-            line = line .. " -> " .. packStr(res)
-        end
-        push("CLIENT->SERVER", line)
+        StarterGui:SetCore("SendNotification", {Title = "Lunyx", Text = text, Duration = 2})
     end)
+end
 
-    return table.unpack(res, 1, res.n)
-end))
-
--- 2) Entrada do servidor: OnClientEvent de RemoteEvents em RS e Workspace
-local function hookEvent(obj)
-    if obj:IsA("RemoteEvent") then
-        obj.OnClientEvent:Connect(function(...)
-            local args = table.pack(...)
-            pcall(function()
-                push("SERVER->CLIENT", obj:GetFullName() .. "(" .. packStr(args) .. ")")
-            end)
-        end)
+local function copy(text)
+    if setclipboard then
+        setclipboard(text)
+        return true
     end
+    notify("setclipboard indisponível")
+    return false
 end
 
-for _, root in ipairs({RS, WS}) do
-    for _, d in ipairs(root:GetDescendants()) do hookEvent(d) end
-    root.DescendantAdded:Connect(hookEvent)
-end
-
--- 3) Ação do jogador: teclas, mouse e o GUI sob o ponteiro
-local function guiUnder(pos)
-    local pg = player:FindFirstChildOfClass("PlayerGui")
-    if not pg then return "" end
-    local inset = GuiService:GetGuiInset()
-    local ok, objs = pcall(function()
-        return pg:GetGuiObjectsAtPosition(pos.X, pos.Y - inset.Y)
-    end)
-    if not ok or not objs then return "" end
-    local names = {}
-    for _, o in ipairs(objs) do
-        if o:IsDescendantOf(gui) then continue end
-        local extra = ""
-        if o:IsA("TextButton") or o:IsA("TextLabel") then
-            extra = " text=" .. string.format("%q", o.Text:sub(1, 60))
-        end
-        names[#names + 1] = o:GetFullName() .. extra
-        if #names >= 3 then break end
+-- Caminho do Instance. Serviços usam GetService, o resto usa WaitForChild.
+local function instPath(inst)
+    local chain = {}
+    local cur = inst
+    while cur and cur.Parent do
+        table.insert(chain, 1, cur)
+        cur = cur.Parent
     end
-    return table.concat(names, " | ")
-end
+    if #chain == 0 then return "game" end
 
-UIS.InputBegan:Connect(function(input, gp)
-    local kind = input.UserInputType.Name
-    local what
-    if input.UserInputType == Enum.UserInputType.Keyboard then
-        what = "Key " .. input.KeyCode.Name
-    elseif input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.MouseButton2 then
-        what = kind .. " @" .. math.floor(input.Position.X) .. "," .. math.floor(input.Position.Y)
-            .. " gui=[" .. guiUnder(input.Position) .. "]"
-    elseif input.UserInputType == Enum.UserInputType.Touch then
-        what = "Touch @" .. math.floor(input.Position.X) .. "," .. math.floor(input.Position.Y)
-            .. " gui=[" .. guiUnder(input.Position) .. "]"
+    local root = chain[1]
+    local isService = pcall(function() return game:GetService(root.ClassName) end)
+        and game:GetService(root.ClassName) == root
+    local out
+    if isService then
+        out = string.format('game:GetService("%s")', root.ClassName)
     else
+        out = string.format("game:WaitForChild(%q)", root.Name)
+    end
+    for i = 2, #chain do
+        out ..= string.format(":WaitForChild(%q)", chain[i].Name)
+    end
+    return out
+end
+
+local ser
+ser = function(v, depth, stack)
+    depth = depth or 0
+    stack = stack or {}
+    local t = typeof(v)
+
+    if t == "string" then
+        return string.format("%q", v)
+    elseif t == "number" or t == "boolean" or t == "nil" then
+        return tostring(v)
+    elseif t == "Instance" then
+        return instPath(v)
+    elseif t == "Vector3" then
+        return string.format("Vector3.new(%s, %s, %s)", v.X, v.Y, v.Z)
+    elseif t == "Vector2" then
+        return string.format("Vector2.new(%s, %s)", v.X, v.Y)
+    elseif t == "CFrame" then
+        return "CFrame.new(" .. tostring(v) .. ")"
+    elseif t == "Color3" then
+        return string.format("Color3.new(%s, %s, %s)", v.R, v.G, v.B)
+    elseif t == "UDim2" then
+        return string.format("UDim2.new(%s, %s, %s, %s)", v.X.Scale, v.X.Offset, v.Y.Scale, v.Y.Offset)
+    elseif t == "EnumItem" then
+        return tostring(v)
+    elseif t == "table" then
+        if depth >= MAX_DEPTH then return "{}" end
+        if stack[v] then return "nil --[[cycle]]" end
+        stack[v] = true
+        local parts, n = {}, 0
+        for k, val in pairs(v) do
+            n += 1
+            if n > MAX_TABLE then
+                table.insert(parts, "--[[truncado]]")
+                break
+            end
+            table.insert(parts, string.format("[%s] = %s", ser(k, depth + 1, stack), ser(val, depth + 1, stack)))
+        end
+        stack[v] = nil
+        return "{" .. table.concat(parts, ", ") .. "}"
+    else
+        return string.format("nil --[[%s]]", t)
+    end
+end
+
+local function record(remote, method, args, n)
+    local argStr = {}
+    for i = 1, n do
+        argStr[i] = ser(args[i])
+    end
+    local prefix = method == "InvokeServer" and "return " or ""
+    local code = string.format("%s%s:%s(%s)", prefix, instPath(remote), method, table.concat(argStr, ", "))
+
+    if seen[code] then
+        seen[code] += 1
         return
     end
-    push("INPUT", what .. (gp and " (gp)" or ""))
-end)
+    seen[code] = 1
 
--- 4) GUI: janela, caixa de texto e botões
+    table.insert(entries, code)
+    if #entries > MAX_LOG then
+        local old = table.remove(entries, 1)
+        seen[old] = nil
+    end
+    last = code
+
+    if autoCopy then
+        if copy(code) then notify("Copiado") end
+    end
+end
+
+if hookmetamethod and newcclosure and getnamecallmethod then
+    local oldNamecall
+    oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+        if recording and typeof(self) == "Instance" then
+            local method = getnamecallmethod()
+            if method == "FireServer" or method == "InvokeServer" then
+                local cls = self.ClassName
+                if cls == "RemoteEvent" or cls == "RemoteFunction" then
+                    local args = table.pack(...)
+                    pcall(record, self, method, args, args.n)
+                end
+            end
+        end
+        return oldNamecall(self, ...)
+    end))
+else
+    notify("Executor sem hookmetamethod")
+end
+
+-- Controles touch
 local gui = Instance.new("ScreenGui")
-gui.Name = "LunyxSpy"
+gui.Name = "LunyxSpyUI"
 gui.ResetOnSpawn = false
-gui.DisplayOrder = 999
-gui.Parent = (gethui and gethui()) or player:WaitForChild("PlayerGui")
+gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
 
-local main = Instance.new("Frame")
-main.Size = UDim2.new(0.38, 0, 0.5, 0)
-main.Position = UDim2.new(0.02, 0, 0.25, 0)
-main.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-main.BorderSizePixel = 0
-main.Active = true
-main.Draggable = true
-main.Parent = gui
-
-local bar = Instance.new("Frame")
-bar.Size = UDim2.new(1, 0, 0, 32)
-bar.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
-bar.BorderSizePixel = 0
-bar.Parent = main
-
-local layout = Instance.new("UIListLayout")
-layout.FillDirection = Enum.FillDirection.Horizontal
-layout.SortOrder = Enum.SortOrder.LayoutOrder
-layout.Parent = bar
-
-local function btn(text, order, onClick)
+local function btn(text, x, fn)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.new(0.2, -2, 1, 0)
-    b.LayoutOrder = order
-    b.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-    b.BorderSizePixel = 0
+    b.Size = UDim2.fromOffset(70, 34)
+    b.Position = UDim2.new(0, x, 0, 60)
+    b.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
     b.TextColor3 = Color3.new(1, 1, 1)
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 12
     b.Text = text
-    b.Parent = bar
-    b.Activated:Connect(function() onClick(b) end)
+    b.TextScaled = true
+    b.Parent = gui
+    b.Activated:Connect(fn)
     return b
 end
 
-local box = Instance.new("TextBox")
-box.Position = UDim2.new(0, 4, 0, 36)
-box.Size = UDim2.new(1, -8, 1, -40)
-box.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
-box.BorderSizePixel = 0
-box.MultiLine = true
-box.ClearTextOnFocus = false
-box.TextWrapped = false
-box.TextXAlignment = Enum.TextXAlignment.Left
-box.TextYAlignment = Enum.TextYAlignment.Top
-box.Font = Enum.Font.Code
-box.TextSize = 12
-box.TextColor3 = Color3.fromRGB(200, 255, 200)
-box.Text = ""
-box.PlaceholderText = "Gravando. Faça o teste e clique em Copiar."
-box.Parent = main
-
-btn("Copiar", 1, function(b)
-    setclipboard(table.concat(lines, "\n"))
-    b.Text = "Copiado"
-    task.delay(1.2, function() b.Text = "Copiar" end)
+btn("Copiar", 6, function()
+    if #entries > 0 and copy(table.concat(entries, "\n")) then
+        notify("Log copiado (" .. #entries .. ")")
+    end
 end)
 
-btn("Marcar", 2, function()
-    push("MARCA", "==================== MARCA ====================")
+btn("Último", 80, function()
+    if last and copy(last) then
+        notify("Último copiado")
+    end
 end)
 
-btn("Limpar", 3, function()
-    table.clear(lines)
-    dirty = true
-end)
-
-btn("Gravando", 4, function(b)
+local pauseBtn
+pauseBtn = btn("Pausar", 154, function()
     recording = not recording
-    b.Text = recording and "Gravando" or "Pausado"
+    pauseBtn.Text = recording and "Pausar" or "Retomar"
 end)
 
--- Atualiza a caixa no máximo a cada 0,25s
-task.spawn(function()
-    while gui.Parent do
-        if dirty then
-            dirty = false
-            box.Text = table.concat(lines, "\n")
-        end
-        task.wait(0.25)
-    end
+local autoBtn
+autoBtn = btn("Auto: off", 228, function()
+    autoCopy = not autoCopy
+    autoBtn.Text = autoCopy and "Auto: on" or "Auto: off"
 end)
 
--- RightShift mostra/esconde a janela
-UIS.InputBegan:Connect(function(input, gp)
-    if not gp and input.KeyCode == Enum.KeyCode.RightShift then
-        main.Visible = not main.Visible
-    end
+btn("Limpar", 302, function()
+    table.clear(entries)
+    table.clear(seen)
+    last = nil
+    notify("Log limpo")
 end)
 
-push("MARCA", "spy iniciado")
+notify("Lunyx Spy ativo")
