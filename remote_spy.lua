@@ -1,4 +1,4 @@
--- Blue Lock Rivals | painel v5 (executor)
+-- Blue Lock Rivals | painel v6 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -47,7 +47,7 @@ local gui = new("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, (gethui and gethui()) or CoreGui)
 
-local W, H = 840, 270
+local W, H = 720, 236
 local PAD = 12
 local GAP = 8
 local colW = math.floor((W - PAD * 2 - GAP * 2) / 3)
@@ -118,7 +118,7 @@ local closeBtn = new("TextButton", {
 	BackgroundColor3 = T.card,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
-	Text = "✕",
+	Text = "X",
 	Font = Enum.Font.GothamBold,
 	TextSize = 13,
 	TextColor3 = T.sub,
