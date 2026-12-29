@@ -1,127 +1,134 @@
--- Lunyx Remote Spy
--- Captura FireServer / InvokeServer do cliente e gera código copiável.
--- F6 copia todos os logs para a área de transferência.
+-- Lunyx Remote Spy (leve + botão de cópia)
+-- FireServer / InvokeServer do cliente. Botão "Copiar" ou F6 copia o resumo.
 
-local UserInputService = game:GetService("UserInputService")
+local UIS = game:GetService("UserInputService")
+local Players = game:GetService("Players")
 
-local MAX_LOGS = 500
-local logs = {}
-local seen = {}
+local MAX = 150
+local entries = {}   -- key -> { remote, method, args, count }
+local order = {}     -- keys na ordem de chegada
 
-local function instancePath(inst)
+local function path(inst)
     local parts, cur = {}, inst
     while cur and cur ~= game do
         table.insert(parts, 1, cur.Name)
         cur = cur.Parent
     end
-    if #parts == 0 then return "game" end
-    local out = 'game:GetService("' .. parts[1] .. '")'
+    local s = 'game:GetService("' .. (parts[1] or "") .. '")'
     for i = 2, #parts do
-        local name = parts[i]
-        if name:match("^[%a_][%w_]*$") then
-            out = out .. "." .. name
-        else
-            out = out .. '["' .. name:gsub('"', '\\"') .. '"]'
-        end
+        s = s .. '[' .. string.format("%q", parts[i]) .. ']'
     end
-    return out
+    return s
 end
 
-local function serialize(v, depth, visited)
-    depth = depth or 0
-    visited = visited or {}
+local function ser(v, depth)
     local t = typeof(v)
-    if t == "string" then
-        return string.format("%q", v)
-    elseif t == "number" or t == "boolean" then
-        return tostring(v)
-    elseif t == "nil" then
-        return "nil"
-    elseif t == "Instance" then
-        return instancePath(v)
-    elseif t == "EnumItem" then
-        return tostring(v)
-    elseif t == "table" then
-        if visited[v] then return "{--[[cycle]]}" end
-        if depth > 8 then return "{--[[depth]]}" end
-        visited[v] = true
-        local parts = {}
-        for k, val in pairs(v) do
-            local key = type(k) == "string" and k:match("^[%a_][%w_]*$") and k
-                or ("[" .. serialize(k, depth + 1, visited) .. "]")
-            table.insert(parts, key .. " = " .. serialize(val, depth + 1, visited))
+    if t == "string" then return string.format("%q", v) end
+    if t == "number" or t == "boolean" or t == "nil" then return tostring(v) end
+    if t == "Instance" then return path(v) end
+    if t == "table" then
+        if depth and depth > 0 then return "{...}" end
+        local out, n = {}, 0
+        for k, x in pairs(v) do
+            n += 1
+            if n > 20 then break end
+            table.insert(out, "[" .. ser(k, 1) .. "] = " .. ser(x, 1))
         end
-        return "{" .. table.concat(parts, ", ") .. "}"
-    else
-        -- Vector3, CFrame, Color3, UDim2, etc.
-        return t .. ".new(" .. tostring(v) .. ")"
+        return "{" .. table.concat(out, ", ") .. "}"
     end
-end
-
-local function buildCode(remote, method, args)
-    local lines = {}
-    local argList = {}
-    for i = 1, args.n do
-        argList[i] = serialize(args[i])
-    end
-    table.insert(lines, "local remote = " .. instancePath(remote))
-    table.insert(lines, "remote:" .. method .. "(" .. table.concat(argList, ", ") .. ")")
-    return table.concat(lines, "\n")
+    return t .. "(" .. tostring(v) .. ")"
 end
 
 local function record(remote, method, args)
-    local code = buildCode(remote, method, args)
-    local key = code
-    if seen[key] then
-        seen[key].count += 1
+    local key = tostring(remote) .. "|" .. method
+    local e = entries[key]
+    if e then
+        e.args = args
+        e.count += 1
         return
     end
-    local entry = {
-        time = os.clock(),
-        remote = instancePath(remote),
-        method = method,
-        code = code,
-        count = 1,
-    }
-    seen[key] = entry
-    table.insert(logs, entry)
-    if #logs > MAX_LOGS then
-        local removed = table.remove(logs, 1)
-        seen[removed.code] = nil
+    if #order >= MAX then
+        local old = table.remove(order, 1)
+        entries[old] = nil
     end
-    print(("[SPY] %s:%s (x%d)\n%s"):format(method, entry.remote, entry.count, code))
+    entries[key] = { remote = remote, method = method, args = args, count = 1 }
+    table.insert(order, key)
 end
 
-local function dumpAll()
+local function dump()
     local out = {}
-    for i, e in ipairs(logs) do
-        table.insert(out, ("-- #%d x%d  %s\n%s"):format(i, e.count, e.remote, e.code))
+    for i, key in ipairs(order) do
+        local e = entries[key]
+        if e and e.remote.Parent then
+            local argList = {}
+            for j = 1, e.args.n do
+                argList[j] = ser(e.args[j])
+            end
+            table.insert(out, ("-- #%d x%d\nlocal r = %s\nr:%s(%s)")
+                :format(i, e.count, path(e.remote), e.method, table.concat(argList, ", ")))
+        end
     end
     return table.concat(out, "\n\n")
 end
 
-local oldNamecall
-oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+-- GUI
+local gui = Instance.new("ScreenGui")
+gui.Name = "LunyxSpy"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999
+local okParent = pcall(function()
+    gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+end)
+if not okParent or not gui.Parent then
+    gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+end
+
+local btn = Instance.new("TextButton")
+btn.Name = "CopyBtn"
+btn.Size = UDim2.new(0, 140, 0, 36)
+btn.Position = UDim2.new(0, 16, 0.5, -18)
+btn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 14
+btn.Text = "Copiar remotes (0)"
+btn.BorderSizePixel = 0
+btn.Parent = gui
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
+
+local function refreshLabel()
+    btn.Text = "Copiar remotes (" .. #order .. ")"
+end
+
+local function copyNow()
+    if not setclipboard then
+        btn.Text = "setclipboard indisponível"
+        return
+    end
+    setclipboard(dump())
+    btn.Text = "Copiado! (" .. #order .. ")"
+    task.delay(1.5, refreshLabel)
+end
+
+btn.MouseButton1Click:Connect(copyNow)
+
+-- Hook
+local old
+old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
     local method = getnamecallmethod()
-    if not checkcaller()
+    if (method == "FireServer" or method == "InvokeServer")
+        and not checkcaller()
         and typeof(self) == "Instance"
-        and (method == "FireServer" or method == "InvokeServer")
         and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
         record(self, method, table.pack(...))
+        refreshLabel()
     end
-    return oldNamecall(self, ...)
+    return old(self, ...)
 end))
 
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then return end
-    if input.KeyCode == Enum.KeyCode.F6 then
-        if setclipboard then
-            setclipboard(dumpAll())
-            print("[SPY] " .. #logs .. " entradas copiadas.")
-        else
-            print("[SPY] setclipboard indisponível neste executor.")
-        end
-    end
+UIS.InputBegan:Connect(function(input, processed)
+    if processed or input.KeyCode ~= Enum.KeyCode.F6 then return end
+    copyNow()
 end)
 
-print("[SPY] ativo. F6 copia os logs.")
+print("[SPY] leve ativo. Botão ou F6 copia os remotes.")
