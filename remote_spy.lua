@@ -1,4 +1,4 @@
--- Blue Lock Rivals | painel v4 (executor)
+-- Blue Lock Rivals | painel v5 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -47,11 +47,14 @@ local gui = new("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, (gethui and gethui()) or CoreGui)
 
-local W, H = 602, 300
+local W, H = 840, 270
+local PAD = 12
+local GAP = 8
+local colW = math.floor((W - PAD * 2 - GAP * 2) / 3)
 
 local main = new("Frame", {
 	Size = UDim2.fromOffset(W, H),
-	Position = UDim2.new(0, 30, 0.5, -150),
+	Position = UDim2.new(0, 30, 0.5, -H / 2),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 }, gui)
@@ -61,7 +64,7 @@ stroke(main)
 -- ============ MOSTRAR / ESCONDER ============
 local openBtn = new("TextButton", {
 	Size = UDim2.fromOffset(44, 44),
-	Position = UDim2.new(0, 30, 0.5, -150),
+	Position = UDim2.new(0, 30, 0.5, -22),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
@@ -83,13 +86,13 @@ openBtn.MouseButton1Click:Connect(function() setVisible(true) end)
 
 -- ============ CABEÇALHO ============
 local header = new("Frame", {
-	Size = UDim2.new(1, 0, 0, 46),
+	Size = UDim2.new(1, 0, 0, 42),
 	BackgroundTransparency = 1,
 }, main)
 
 new("TextLabel", {
 	Size = UDim2.new(1, -64, 0, 20),
-	Position = UDim2.fromOffset(16, 6),
+	Position = UDim2.fromOffset(16, 5),
 	BackgroundTransparency = 1,
 	Text = "BLUE LOCK RIVALS",
 	Font = Enum.Font.GothamBold,
@@ -100,7 +103,7 @@ new("TextLabel", {
 
 new("TextLabel", {
 	Size = UDim2.new(1, -64, 0, 14),
-	Position = UDim2.fromOffset(16, 25),
+	Position = UDim2.fromOffset(16, 23),
 	BackgroundTransparency = 1,
 	Text = "painel",
 	Font = Enum.Font.Gotham,
@@ -111,7 +114,7 @@ new("TextLabel", {
 
 local closeBtn = new("TextButton", {
 	Size = UDim2.fromOffset(28, 28),
-	Position = UDim2.new(1, -40, 0, 9),
+	Position = UDim2.new(1, -40, 0, 7),
 	BackgroundColor3 = T.card,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
@@ -144,14 +147,13 @@ do
 end
 
 -- ============ COLUNAS ============
-local colW = 186
 local order = 0
 local function nxt() order += 1 return order end
 
 local function column(i, name)
 	local col = new("ScrollingFrame", {
-		Position = UDim2.fromOffset(12 + (i - 1) * (colW + 8), 52),
-		Size = UDim2.fromOffset(colW, H - 64),
+		Position = UDim2.fromOffset(PAD + (i - 1) * (colW + GAP), 46),
+		Size = UDim2.fromOffset(colW, H - 54),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 2,
@@ -161,12 +163,12 @@ local function column(i, name)
 	}, main)
 
 	new("UIListLayout", {
-		Padding = UDim.new(0, 8),
+		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, col)
 
 	new("TextLabel", {
-		Size = UDim2.new(1, -4, 0, 18),
+		Size = UDim2.new(1, -4, 0, 16),
 		BackgroundTransparency = 1,
 		Text = name:upper(),
 		Font = Enum.Font.GothamBold,
@@ -180,9 +182,11 @@ local function column(i, name)
 end
 
 -- ============ COMPONENTES ============
-local function row(parent, text, height)
+local ROW_H = 32
+
+local function row(parent, text)
 	local r = new("Frame", {
-		Size = UDim2.new(1, -4, 0, height or 38),
+		Size = UDim2.new(1, -4, 0, ROW_H),
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
@@ -190,7 +194,7 @@ local function row(parent, text, height)
 	corner(r, 10)
 	stroke(r)
 	new("TextLabel", {
-		Size = UDim2.new(1, -60, 0, 38),
+		Size = UDim2.new(1, -56, 1, 0),
 		Position = UDim2.fromOffset(12, 0),
 		BackgroundTransparency = 1,
 		Text = text,
@@ -207,20 +211,20 @@ local function toggle(parent, text, onChange)
 	local r = row(parent, text)
 
 	local sw = new("Frame", {
-		Size = UDim2.fromOffset(38, 20),
-		Position = UDim2.new(1, -50, 0.5, -10),
+		Size = UDim2.fromOffset(36, 18),
+		Position = UDim2.new(1, -46, 0.5, -9),
 		BackgroundColor3 = T.off,
 		BorderSizePixel = 0,
 	}, r)
-	corner(sw, 10)
+	corner(sw, 9)
 
 	local knob = new("Frame", {
-		Size = UDim2.fromOffset(16, 16),
+		Size = UDim2.fromOffset(14, 14),
 		Position = UDim2.fromOffset(2, 2),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 	}, sw)
-	corner(knob, 8)
+	corner(knob, 7)
 
 	local btn = new("TextButton", {
 		Size = UDim2.new(1, 0, 1, 0),
@@ -241,12 +245,12 @@ end
 local function action(parent, text, cb)
 	local r = row(parent, text)
 	new("TextLabel", {
-		Size = UDim2.fromOffset(20, 38),
-		Position = UDim2.new(1, -28, 0, 0),
+		Size = UDim2.fromOffset(18, ROW_H),
+		Position = UDim2.new(1, -26, 0, 0),
 		BackgroundTransparency = 1,
 		Text = "›",
 		Font = Enum.Font.GothamBold,
-		TextSize = 20,
+		TextSize = 18,
 		TextColor3 = T.accent,
 	}, r)
 
@@ -272,7 +276,7 @@ end
 
 local function slider(parent, text, min, max, default, onChange)
 	local r = new("Frame", {
-		Size = UDim2.new(1, -4, 0, 56),
+		Size = UDim2.new(1, -4, 0, 46),
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
@@ -281,8 +285,8 @@ local function slider(parent, text, min, max, default, onChange)
 	stroke(r)
 
 	local label = new("TextLabel", {
-		Size = UDim2.new(1, -24, 0, 20),
-		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 6),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.GothamMedium,
 		TextSize = 13,
@@ -291,7 +295,7 @@ local function slider(parent, text, min, max, default, onChange)
 	}, r)
 
 	local bar = new("Frame", {
-		Position = UDim2.fromOffset(12, 36),
+		Position = UDim2.fromOffset(12, 30),
 		Size = UDim2.new(1, -24, 0, 6),
 		BackgroundColor3 = T.off,
 		BorderSizePixel = 0,
