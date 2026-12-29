@@ -1,4 +1,4 @@
--- Blue Lock Rivals | painel v3 (executor)
+-- Blue Lock Rivals | painel v4 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -47,9 +47,11 @@ local gui = new("ScreenGui", {
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 }, (gethui and gethui()) or CoreGui)
 
+local W, H = 602, 300
+
 local main = new("Frame", {
-	Size = UDim2.fromOffset(300, 500),
-	Position = UDim2.new(0, 30, 0.5, -250),
+	Size = UDim2.fromOffset(W, H),
+	Position = UDim2.new(0, 30, 0.5, -150),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 }, gui)
@@ -59,7 +61,7 @@ stroke(main)
 -- ============ MOSTRAR / ESCONDER ============
 local openBtn = new("TextButton", {
 	Size = UDim2.fromOffset(44, 44),
-	Position = UDim2.new(0, 30, 0.5, -250),
+	Position = UDim2.new(0, 30, 0.5, -150),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
@@ -81,13 +83,13 @@ openBtn.MouseButton1Click:Connect(function() setVisible(true) end)
 
 -- ============ CABEÇALHO ============
 local header = new("Frame", {
-	Size = UDim2.new(1, 0, 0, 52),
+	Size = UDim2.new(1, 0, 0, 46),
 	BackgroundTransparency = 1,
 }, main)
 
 new("TextLabel", {
 	Size = UDim2.new(1, -64, 0, 20),
-	Position = UDim2.fromOffset(16, 9),
+	Position = UDim2.fromOffset(16, 6),
 	BackgroundTransparency = 1,
 	Text = "BLUE LOCK RIVALS",
 	Font = Enum.Font.GothamBold,
@@ -98,7 +100,7 @@ new("TextLabel", {
 
 new("TextLabel", {
 	Size = UDim2.new(1, -64, 0, 14),
-	Position = UDim2.fromOffset(16, 28),
+	Position = UDim2.fromOffset(16, 25),
 	BackgroundTransparency = 1,
 	Text = "painel",
 	Font = Enum.Font.Gotham,
@@ -109,7 +111,7 @@ new("TextLabel", {
 
 local closeBtn = new("TextButton", {
 	Size = UDim2.fromOffset(28, 28),
-	Position = UDim2.new(1, -40, 0, 12),
+	Position = UDim2.new(1, -40, 0, 9),
 	BackgroundColor3 = T.card,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
@@ -141,27 +143,28 @@ do
 	end))
 end
 
-local body = new("ScrollingFrame", {
-	Position = UDim2.fromOffset(12, 58),
-	Size = UDim2.new(1, -24, 1, -70),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 2,
-	ScrollBarImageColor3 = T.accent,
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-}, main)
-
-new("UIListLayout", {
-	Padding = UDim.new(0, 8),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, body)
-
--- ============ COMPONENTES ============
+-- ============ COLUNAS ============
+local colW = 186
 local order = 0
 local function nxt() order += 1 return order end
 
-local function section(name)
+local function column(i, name)
+	local col = new("ScrollingFrame", {
+		Position = UDim2.fromOffset(12 + (i - 1) * (colW + 8), 52),
+		Size = UDim2.fromOffset(colW, H - 64),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = T.accent,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+	}, main)
+
+	new("UIListLayout", {
+		Padding = UDim.new(0, 8),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, col)
+
 	new("TextLabel", {
 		Size = UDim2.new(1, -4, 0, 18),
 		BackgroundTransparency = 1,
@@ -171,20 +174,23 @@ local function section(name)
 		TextColor3 = T.sub,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		LayoutOrder = nxt(),
-	}, body)
+	}, col)
+
+	return col
 end
 
-local function row(text, height)
+-- ============ COMPONENTES ============
+local function row(parent, text, height)
 	local r = new("Frame", {
-		Size = UDim2.new(1, -4, 0, height or 40),
+		Size = UDim2.new(1, -4, 0, height or 38),
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
-	}, body)
+	}, parent)
 	corner(r, 10)
 	stroke(r)
 	new("TextLabel", {
-		Size = UDim2.new(1, -70, 0, 40),
+		Size = UDim2.new(1, -60, 0, 38),
 		Position = UDim2.fromOffset(12, 0),
 		BackgroundTransparency = 1,
 		Text = text,
@@ -196,9 +202,9 @@ local function row(text, height)
 	return r
 end
 
-local function toggle(text, onChange)
+local function toggle(parent, text, onChange)
 	local on = false
-	local r = row(text)
+	local r = row(parent, text)
 
 	local sw = new("Frame", {
 		Size = UDim2.fromOffset(38, 20),
@@ -232,11 +238,11 @@ local function toggle(text, onChange)
 	end)
 end
 
-local function action(text, cb)
-	local r = row(text)
+local function action(parent, text, cb)
+	local r = row(parent, text)
 	new("TextLabel", {
-		Size = UDim2.fromOffset(20, 40),
-		Position = UDim2.new(1, -30, 0, 0),
+		Size = UDim2.fromOffset(20, 38),
+		Position = UDim2.new(1, -28, 0, 0),
 		BackgroundTransparency = 1,
 		Text = "›",
 		Font = Enum.Font.GothamBold,
@@ -264,13 +270,13 @@ local function action(text, cb)
 	end)
 end
 
-local function slider(text, min, max, default, onChange)
+local function slider(parent, text, min, max, default, onChange)
 	local r = new("Frame", {
 		Size = UDim2.new(1, -4, 0, 56),
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
-	}, body)
+	}, parent)
 	corner(r, 10)
 	stroke(r)
 
@@ -336,27 +342,27 @@ local function fire(remoteName, ...)
 	end
 end
 
--- ============ SEÇÕES ============
-section("Jogador")
-toggle("Sem cooldown", function(on) state.noCooldown = on end)
-toggle("Estamina infinita", function(on) state.infStamina = on end)
-toggle("Ativar velocidade", function(on) state.speedOn = on end)
-slider("Velocidade", 16, 200, 16, function(v) state.speed = v end)
+-- ============ COLUNA 1: JOGADOR ============
+local colJogador = column(1, "Jogador")
+toggle(colJogador, "Sem cooldown", function(on) state.noCooldown = on end)
+toggle(colJogador, "Estamina infinita", function(on) state.infStamina = on end)
+toggle(colJogador, "Ativar velocidade", function(on) state.speedOn = on end)
+slider(colJogador, "Velocidade", 16, 200, 16, function(v) state.speed = v end)
 
-section("Tamanho")
-action("Aumentar", function() state.size = math.min(state.size + 0.1, 2) end)
-action("Diminuir", function() state.size = math.max(state.size - 0.1, 0.5) end)
-action("Resetar tamanho", function() state.size = 1 end)
+-- ============ COLUNA 2: TAMANHO E CÂMERA ============
+local colTamanho = column(2, "Tamanho e câmera")
+action(colTamanho, "Aumentar", function() state.size = math.min(state.size + 0.1, 2) end)
+action(colTamanho, "Diminuir", function() state.size = math.max(state.size - 0.1, 0.5) end)
+action(colTamanho, "Resetar tamanho", function() state.size = 1 end)
+toggle(colTamanho, "Câmera livre", function(on) state.freeCam = on end)
 
-section("Câmera")
-toggle("Câmera livre", function(on) state.freeCam = on end)
-
-section("Ações do servidor")
-action("Fluxo máximo", function() fire("FILL_FLOW_REMOTE") end)         -- // FILL: nome do remote
-action("Despertar", function() fire("FILL_AWAKEN_REMOTE") end)          -- // FILL: nome do remote
-action("Despertar secreto", function() fire("FILL_SECRET_REMOTE") end)  -- // FILL: nome do remote
-action("Trocar personagem", function() fire("FILL_CHAR_REMOTE", "FILL_CHAR_NAME") end) -- // FILL
-action("Entregar painel", function() fire("FILL_GIVE_REMOTE") end)      -- // FILL: precisa de lado servidor
+-- ============ COLUNA 3: AÇÕES DO SERVIDOR ============
+local colServidor = column(3, "Ações do servidor")
+action(colServidor, "Fluxo máximo", function() fire("FILL_FLOW_REMOTE") end)         -- // FILL: nome do remote
+action(colServidor, "Despertar", function() fire("FILL_AWAKEN_REMOTE") end)          -- // FILL: nome do remote
+action(colServidor, "Despertar secreto", function() fire("FILL_SECRET_REMOTE") end)  -- // FILL: nome do remote
+action(colServidor, "Trocar personagem", function() fire("FILL_CHAR_REMOTE", "FILL_CHAR_NAME") end) -- // FILL
+action(colServidor, "Entregar painel", function() fire("FILL_GIVE_REMOTE") end)      -- // FILL: precisa de lado servidor
 
 -- ============ LOOP ============
 local maxStamina
@@ -446,7 +452,7 @@ track(RunService.RenderStepped:Connect(function(dt)
 	camera.CFrame = CFrame.new(pos) * rot
 end))
 
--- ============ FECHAR / DESTRUIR ============
+-- ============ DESTRUIR (não chamada por enquanto) ============
 local function destroy()
 	if not alive then return end
 	alive = false
