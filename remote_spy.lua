@@ -1,4 +1,6 @@
--- Blue Lock Rivals | painel v9 (executor)
+-- Blue Lock Rivals | painel v10 (executor)
+print("[BLR] iniciando")
+
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -6,8 +8,11 @@ local TweenService = game:GetService("TweenService")
 local RS = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 
+repeat task.wait() until workspace.CurrentCamera and Players.LocalPlayer
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
+print("[BLR] câmera ok")
+
 local conns = {}
 local alive = true
 
@@ -524,3 +529,5 @@ track(UIS.InputBegan:Connect(function(i, gp)
 		setVisible(not main.Visible)
 	end
 end))
+
+print("[BLR] painel pronto")
