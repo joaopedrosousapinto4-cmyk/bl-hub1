@@ -1,4 +1,4 @@
--- Blue Lock Rivals | painel v6 (executor)
+-- Blue Lock Rivals | painel v7 (executor)
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
@@ -23,6 +23,7 @@ local T = {
 	text = Color3.fromRGB(236, 236, 244),
 	sub = Color3.fromRGB(128, 128, 142),
 	danger = Color3.fromRGB(230, 70, 80),
+	closeBg = Color3.fromRGB(42, 42, 52),
 }
 
 local state = {
@@ -45,18 +46,23 @@ local gui = new("ScreenGui", {
 	Name = "BLRPanel",
 	ResetOnSpawn = false,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 999,
 }, (gethui and gethui()) or CoreGui)
 
-local W, H = 720, 236
+local vp = camera.ViewportSize
+local H = 236
+local W = math.min(720, vp.X - 32)
 local PAD = 12
 local GAP = 8
 local colW = math.floor((W - PAD * 2 - GAP * 2) / 3)
 
 local main = new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
 	Size = UDim2.fromOffset(W, H),
-	Position = UDim2.new(0, 30, 0.5, -H / 2),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
+	ZIndex = 2,
 }, gui)
 corner(main, 14)
 stroke(main)
@@ -64,7 +70,7 @@ stroke(main)
 -- ============ MOSTRAR / ESCONDER ============
 local openBtn = new("TextButton", {
 	Size = UDim2.fromOffset(44, 44),
-	Position = UDim2.new(0, 30, 0.5, -22),
+	Position = UDim2.new(0, 16, 0.5, -22),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
@@ -73,6 +79,7 @@ local openBtn = new("TextButton", {
 	TextSize = 12,
 	TextColor3 = T.accent,
 	Visible = false,
+	ZIndex = 2,
 }, gui)
 corner(openBtn, 12)
 stroke(openBtn)
@@ -88,6 +95,7 @@ openBtn.MouseButton1Click:Connect(function() setVisible(true) end)
 local header = new("Frame", {
 	Size = UDim2.new(1, 0, 0, 42),
 	BackgroundTransparency = 1,
+	ZIndex = 3,
 }, main)
 
 new("TextLabel", {
@@ -99,6 +107,7 @@ new("TextLabel", {
 	TextSize = 14,
 	TextColor3 = T.text,
 	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 3,
 }, header)
 
 new("TextLabel", {
@@ -110,22 +119,25 @@ new("TextLabel", {
 	TextSize = 11,
 	TextColor3 = T.sub,
 	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 3,
 }, header)
 
 local closeBtn = new("TextButton", {
-	Size = UDim2.fromOffset(28, 28),
-	Position = UDim2.new(1, -40, 0, 7),
-	BackgroundColor3 = T.card,
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.new(1, -42, 0, 6),
+	BackgroundColor3 = T.closeBg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
 	Text = "X",
 	Font = Enum.Font.GothamBold,
-	TextSize = 13,
-	TextColor3 = T.sub,
+	TextSize = 14,
+	TextColor3 = T.text,
+	ZIndex = 10,
 }, header)
 corner(closeBtn, 8)
+stroke(closeBtn)
 closeBtn.MouseEnter:Connect(function() closeBtn.TextColor3 = T.danger end)
-closeBtn.MouseLeave:Connect(function() closeBtn.TextColor3 = T.sub end)
+closeBtn.MouseLeave:Connect(function() closeBtn.TextColor3 = T.text end)
 
 -- arrastar pelo cabeçalho
 do
@@ -160,6 +172,7 @@ local function column(i, name)
 		ScrollBarImageColor3 = T.accent,
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		CanvasSize = UDim2.new(0, 0, 0, 0),
+		ZIndex = 2,
 	}, main)
 
 	new("UIListLayout", {
@@ -176,6 +189,7 @@ local function column(i, name)
 		TextColor3 = T.sub,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		LayoutOrder = nxt(),
+		ZIndex = 2,
 	}, col)
 
 	return col
@@ -190,6 +204,7 @@ local function row(parent, text)
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
+		ZIndex = 2,
 	}, parent)
 	corner(r, 10)
 	stroke(r)
@@ -202,6 +217,7 @@ local function row(parent, text)
 		TextSize = 13,
 		TextColor3 = T.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
 	}, r)
 	return r
 end
@@ -215,6 +231,7 @@ local function toggle(parent, text, onChange)
 		Position = UDim2.new(1, -46, 0.5, -9),
 		BackgroundColor3 = T.off,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, r)
 	corner(sw, 9)
 
@@ -223,6 +240,7 @@ local function toggle(parent, text, onChange)
 		Position = UDim2.fromOffset(2, 2),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, sw)
 	corner(knob, 7)
 
@@ -231,6 +249,7 @@ local function toggle(parent, text, onChange)
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
+		ZIndex = 3,
 	}, r)
 
 	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
@@ -252,6 +271,7 @@ local function action(parent, text, cb)
 		Font = Enum.Font.GothamBold,
 		TextSize = 18,
 		TextColor3 = T.accent,
+		ZIndex = 2,
 	}, r)
 
 	local btn = new("TextButton", {
@@ -259,6 +279,7 @@ local function action(parent, text, cb)
 		BackgroundTransparency = 1,
 		Text = "",
 		AutoButtonColor = false,
+		ZIndex = 3,
 	}, r)
 
 	btn.MouseEnter:Connect(function() r.BackgroundColor3 = T.cardHover end)
@@ -280,6 +301,7 @@ local function slider(parent, text, min, max, default, onChange)
 		BackgroundColor3 = T.card,
 		BorderSizePixel = 0,
 		LayoutOrder = nxt(),
+		ZIndex = 2,
 	}, parent)
 	corner(r, 10)
 	stroke(r)
@@ -292,6 +314,7 @@ local function slider(parent, text, min, max, default, onChange)
 		TextSize = 13,
 		TextColor3 = T.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
 	}, r)
 
 	local bar = new("Frame", {
@@ -299,6 +322,7 @@ local function slider(parent, text, min, max, default, onChange)
 		Size = UDim2.new(1, -24, 0, 6),
 		BackgroundColor3 = T.off,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, r)
 	corner(bar, 3)
 
@@ -306,6 +330,7 @@ local function slider(parent, text, min, max, default, onChange)
 		Size = UDim2.new(0, 0, 1, 0),
 		BackgroundColor3 = T.accent,
 		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, bar)
 	corner(fill, 3)
 
