@@ -1,17 +1,28 @@
--- Blue Lock Rivals | remote spy (executor)
+-- Blue Lock Rivals | painel v8 (executor)
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local RS = game:GetService("ReplicatedStorage")
 local CoreGui = game:GetService("CoreGui")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 local conns = {}
+local alive = true
+
 local function track(c) table.insert(conns, c) return c end
 
-local MAX = 300        -- registros guardados (buffer circular)
-local SHOW = 80        -- linhas renderizadas por vez
-local REFRESH = 0.5    -- segundos entre atualizações da lista
+-- ============ REMOTES DO SERVIDOR ============
+-- preencha com o caminho/nome real capturado pelo remote spy
+-- enquanto estiver FILL_..., a ação só avisa no output
+local REMOTES = {
+	flow = "FILL_FLOW_REMOTE",
+	awaken = "FILL_AWAKEN_REMOTE",
+	secretAwaken = "FILL_SECRET_REMOTE",
+	changeChar = "FILL_CHAR_REMOTE",
+	giveUI = "FILL_GIVE_REMOTE",
+}
 
 local T = {
 	bg = Color3.fromRGB(14, 14, 18),
@@ -19,12 +30,17 @@ local T = {
 	cardHover = Color3.fromRGB(31, 31, 39),
 	stroke = Color3.fromRGB(44, 44, 54),
 	accent = Color3.fromRGB(0, 132, 255),
-	out = Color3.fromRGB(0, 170, 255),
-	inc = Color3.fromRGB(80, 210, 130),
+	off = Color3.fromRGB(52, 52, 64),
 	text = Color3.fromRGB(236, 236, 244),
 	sub = Color3.fromRGB(128, 128, 142),
-	closeBg = Color3.fromRGB(42, 42, 52),
 	danger = Color3.fromRGB(230, 70, 80),
+	closeBg = Color3.fromRGB(42, 42, 52),
+}
+
+local state = {
+	speedOn = false, speed = 16,
+	infStamina = false, noCooldown = false,
+	freeCam = false, size = 1,
 }
 
 local function new(class, props, parent)
@@ -36,88 +52,19 @@ end
 local function corner(p, r) return new("UICorner", { CornerRadius = UDim.new(0, r) }, p) end
 local function stroke(p) return new("UIStroke", { Color = T.stroke, Thickness = 1 }, p) end
 
--- ============ DADOS ============
-local entries = {}
-local paused = false
-local dirty = true
-local filter = ""
-
-local function ser(v, depth)
-	depth = depth or 0
-	local t = typeof(v)
-	if t == "string" then return string.format("%q", v) end
-	if t == "Instance" then return v:GetFullName() end
-	if t == "table" then
-		if depth >= 2 then return "{...}" end
-		local parts, n = {}, 0
-		for k, val in pairs(v) do
-			n += 1
-			if n > 12 then table.insert(parts, "...") break end
-			table.insert(parts, "[" .. ser(k, depth + 1) .. "]=" .. ser(val, depth + 1))
-		end
-		return "{" .. table.concat(parts, ", ") .. "}"
-	end
-	return tostring(v)
-end
-
-local function record(dir, remote, packed)
-	if paused then return end
-	local args = {}
-	for i = 1, math.min(packed.n or 0, 10) do args[i] = ser(packed[i]) end
-	if (packed.n or 0) > 10 then args[#args + 1] = "..." end
-	local path = remote:GetFullName()
-	local text = string.format("[%s] %s(%s)", dir, path, table.concat(args, ", "))
-	table.insert(entries, { dir = dir, name = remote.Name, path = path, text = text })
-	if #entries > MAX then table.remove(entries, 1) end
-	dirty = true
-end
-
--- ============ HOOKS ============
--- envio: FireServer / InvokeServer
-local oldNamecall
-local wrap = newcclosure or function(f) return f end
-if hookmetamethod and getnamecallmethod then
-	oldNamecall = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-		local method = getnamecallmethod()
-		if (method == "FireServer" or method == "InvokeServer") and typeof(self) == "Instance"
-			and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
-			record("C>S", self, table.pack(...))
-		end
-		return oldNamecall(self, ...)
-	end))
-else
-	warn("[SPY] hookmetamethod/getnamecallmethod não disponíveis: envio não será capturado")
-end
-
--- recebimento: OnClientEvent (listener extra, não bloqueia os outros)
-local watched = setmetatable({}, { __mode = "k" })
-local function watch(r)
-	if watched[r] then return end
-	watched[r] = true
-	track(r.OnClientEvent:Connect(function(...)
-		record("S>C", r, table.pack(...))
-	end))
-end
-
-for _, d in ipairs(game:GetDescendants()) do
-	if d:IsA("RemoteEvent") then watch(d) end
-end
-track(game.DescendantAdded:Connect(function(d)
-	if d:IsA("RemoteEvent") then watch(d) end
-end))
-
 -- ============ JANELA ============
 local gui = new("ScreenGui", {
-	Name = "BLRSpy",
+	Name = "BLRPanel",
 	ResetOnSpawn = false,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	DisplayOrder = 999,
 }, (gethui and gethui()) or CoreGui)
 
-local vp = camera.ViewportSize
-local W = math.min(560, vp.X - 32)
-local H = math.min(360, vp.Y - 32)
-local PAD = 10
+local vp = workspace.CurrentCamera.ViewportSize
+local H = 236
+local W = math.min(720, vp.X - 32)
+local PAD, GAP = 12, 8
+local colW = math.floor((W - PAD * 2 - GAP * 2) / 3)
 
 local main = new("Frame", {
 	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -132,11 +79,11 @@ stroke(main)
 
 local openBtn = new("TextButton", {
 	Size = UDim2.fromOffset(44, 44),
-	Position = UDim2.new(0, 16, 0.5, 60),
+	Position = UDim2.new(0, 16, 0.5, -22),
 	BackgroundColor3 = T.bg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
-	Text = "SPY",
+	Text = "BLR",
 	Font = Enum.Font.GothamBold,
 	TextSize = 12,
 	TextColor3 = T.accent,
@@ -152,38 +99,51 @@ local function setVisible(v)
 end
 track(openBtn.MouseButton1Click:Connect(function() setVisible(true) end))
 
--- arrastar pelo cabeçalho
+-- ============ CABEÇALHO ============
 local header = new("Frame", {
-	Size = UDim2.new(1, 0, 0, 36),
+	Size = UDim2.new(1, 0, 0, 42),
 	BackgroundTransparency = 1,
 	ZIndex = 3,
 }, main)
 
 new("TextLabel", {
-	Size = UDim2.new(1, -60, 1, 0),
-	Position = UDim2.fromOffset(14, 0),
+	Size = UDim2.new(1, -64, 0, 20),
+	Position = UDim2.fromOffset(16, 5),
 	BackgroundTransparency = 1,
-	Text = "REMOTE SPY",
+	Text = "BLUE LOCK RIVALS",
 	Font = Enum.Font.GothamBold,
-	TextSize = 13,
+	TextSize = 14,
 	TextColor3 = T.text,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ZIndex = 3,
 }, header)
 
+new("TextLabel", {
+	Size = UDim2.new(1, -64, 0, 14),
+	Position = UDim2.fromOffset(16, 23),
+	BackgroundTransparency = 1,
+	Text = "painel",
+	Font = Enum.Font.Gotham,
+	TextSize = 11,
+	TextColor3 = T.sub,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ZIndex = 3,
+}, header)
+
 local closeBtn = new("TextButton", {
-	Size = UDim2.fromOffset(26, 26),
-	Position = UDim2.new(1, -36, 0, 5),
+	Size = UDim2.fromOffset(30, 30),
+	Position = UDim2.new(1, -42, 0, 6),
 	BackgroundColor3 = T.closeBg,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
 	Text = "X",
 	Font = Enum.Font.GothamBold,
-	TextSize = 13,
+	TextSize = 14,
 	TextColor3 = T.text,
 	ZIndex = 10,
 }, header)
 corner(closeBtn, 8)
+stroke(closeBtn)
 track(closeBtn.MouseEnter:Connect(function() closeBtn.TextColor3 = T.danger end))
 track(closeBtn.MouseLeave:Connect(function() closeBtn.TextColor3 = T.text end))
 track(closeBtn.MouseButton1Click:Connect(function() setVisible(false) end))
@@ -206,196 +166,359 @@ do
 	end))
 end
 
--- ============ BARRA DE FERRAMENTAS ============
-local toolbar = new("Frame", {
-	Position = UDim2.fromOffset(PAD, 40),
-	Size = UDim2.new(1, -PAD * 2, 0, 28),
-	BackgroundTransparency = 1,
-	ZIndex = 2,
-}, main)
-new("UIListLayout", {
-	FillDirection = Enum.FillDirection.Horizontal,
-	Padding = UDim.new(0, 6),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, toolbar)
+-- ============ COLUNAS ============
+local order = 0
+local function nxt() order += 1 return order end
 
-local filterBox = new("TextBox", {
-	Size = UDim2.new(1, -(3 * 78 + 3 * 6), 1, 0),
-	BackgroundColor3 = T.card,
-	BorderSizePixel = 0,
-	PlaceholderText = "filtrar por nome...",
-	PlaceholderColor3 = T.sub,
-	Text = "",
-	Font = Enum.Font.GothamMedium,
-	TextSize = 12,
-	TextColor3 = T.text,
-	TextXAlignment = Enum.TextXAlignment.Left,
-	ClearTextOnFocus = false,
-	ZIndex = 2,
-	LayoutOrder = 1,
-}, toolbar)
-corner(filterBox, 8)
-new("UIPadding", { PaddingLeft = UDim.new(0, 8) }, filterBox)
-
-local function toolBtn(text, order, cb)
-	local b = new("TextButton", {
-		Size = UDim2.fromOffset(78, 28),
-		BackgroundColor3 = T.card,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Text = text,
-		Font = Enum.Font.GothamMedium,
-		TextSize = 12,
-		TextColor3 = T.text,
-		ZIndex = 2,
-		LayoutOrder = order,
-	}, toolbar)
-	corner(b, 8)
-	track(b.MouseEnter:Connect(function() b.BackgroundColor3 = T.cardHover end))
-	track(b.MouseLeave:Connect(function() b.BackgroundColor3 = T.card end))
-	track(b.MouseButton1Click:Connect(cb))
-	return b
-end
-
-local pauseBtn
-pauseBtn = toolBtn("Pausar", 2, function()
-	paused = not paused
-	pauseBtn.Text = paused and "Retomar" or "Pausar"
-	pauseBtn.TextColor3 = paused and T.accent or T.text
-end)
-
-toolBtn("Limpar", 3, function()
-	table.clear(entries)
-	dirty = true
-end)
-
-local function filtered()
-	local out = {}
-	local f = filter:lower()
-	for _, e in ipairs(entries) do
-		if f == "" or e.name:lower():find(f, 1, true) then
-			table.insert(out, e)
-		end
-	end
-	return out
-end
-
-local function copy(text)
-	if setclipboard then
-		setclipboard(text)
-	else
-		warn("[SPY] setclipboard não disponível no executor")
-	end
-end
-
-toolBtn("Copiar", 4, function()
-	local list = filtered()
-	local lines = {}
-	for _, e in ipairs(list) do table.insert(lines, e.text) end
-	copy(table.concat(lines, "\n"))
-end)
-
-track(filterBox:GetPropertyChangedSignal("Text"):Connect(function()
-	filter = filterBox.Text
-	dirty = true
-end))
-
--- ============ LISTA ============
-local list = new("ScrollingFrame", {
-	Position = UDim2.fromOffset(PAD, 76),
-	Size = UDim2.new(1, -PAD * 2, 1, -84),
-	BackgroundTransparency = 1,
-	BorderSizePixel = 0,
-	ScrollBarThickness = 2,
-	ScrollBarImageColor3 = T.accent,
-	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-	CanvasSize = UDim2.new(0, 0, 0, 0),
-	ZIndex = 2,
-}, main)
-new("UIListLayout", {
-	Padding = UDim.new(0, 4),
-	SortOrder = Enum.SortOrder.LayoutOrder,
-}, list)
-
-local counter = 0
-local function addRow(e)
-	counter += 1
-	local r = new("TextButton", {
-		Size = UDim2.new(1, -4, 0, 26),
-		BackgroundColor3 = T.card,
-		BorderSizePixel = 0,
-		AutoButtonColor = false,
-		Text = "",
-		LayoutOrder = counter,
-		ZIndex = 2,
-	}, list)
-	corner(r, 6)
-
-	new("TextLabel", {
-		Size = UDim2.fromOffset(40, 26),
-		Position = UDim2.fromOffset(8, 0),
+local function column(i, name)
+	local col = new("ScrollingFrame", {
+		Position = UDim2.fromOffset(PAD + (i - 1) * (colW + GAP), 46),
+		Size = UDim2.fromOffset(colW, H - 54),
 		BackgroundTransparency = 1,
-		Text = e.dir,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 2,
+		ScrollBarImageColor3 = T.accent,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
+		ZIndex = 2,
+	}, main)
+	new("UIListLayout", {
+		Padding = UDim.new(0, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+	}, col)
+	new("TextLabel", {
+		Size = UDim2.new(1, -4, 0, 16),
+		BackgroundTransparency = 1,
+		Text = name:upper(),
 		Font = Enum.Font.GothamBold,
 		TextSize = 10,
-		TextColor3 = e.dir == "C>S" and T.out or T.inc,
+		TextColor3 = T.sub,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		LayoutOrder = nxt(),
 		ZIndex = 2,
-	}, r)
+	}, col)
+	return col
+end
 
+-- ============ COMPONENTES ============
+local ROW_H = 32
+
+local function row(parent, text)
+	local r = new("Frame", {
+		Size = UDim2.new(1, -4, 0, ROW_H),
+		BackgroundColor3 = T.card,
+		BorderSizePixel = 0,
+		LayoutOrder = nxt(),
+		ZIndex = 2,
+	}, parent)
+	corner(r, 10)
+	stroke(r)
 	new("TextLabel", {
-		Size = UDim2.new(1, -60, 1, 0),
-		Position = UDim2.fromOffset(50, 0),
+		Size = UDim2.new(1, -56, 1, 0),
+		Position = UDim2.fromOffset(12, 0),
 		BackgroundTransparency = 1,
-		Text = e.text,
-		Font = Enum.Font.Code,
-		TextSize = 11,
+		Text = text,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
 		TextColor3 = T.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextTruncate = Enum.TextTruncate.AtEnd,
+		ZIndex = 2,
+	}, r)
+	return r
+end
+
+local function toggle(parent, text, onChange)
+	local on = false
+	local r = row(parent, text)
+
+	local sw = new("Frame", {
+		Size = UDim2.fromOffset(36, 18),
+		Position = UDim2.new(1, -46, 0.5, -9),
+		BackgroundColor3 = T.off,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, r)
+	corner(sw, 9)
+
+	local knob = new("Frame", {
+		Size = UDim2.fromOffset(14, 14),
+		Position = UDim2.fromOffset(2, 2),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, sw)
+	corner(knob, 7)
+
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 3,
+	}, r)
+
+	local ti = TweenInfo.new(0.18, Enum.EasingStyle.Quad)
+	btn.MouseButton1Click:Connect(function()
+		on = not on
+		TweenService:Create(sw, ti, { BackgroundColor3 = on and T.accent or T.off }):Play()
+		TweenService:Create(knob, ti, { Position = on and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2) }):Play()
+		onChange(on)
+	end)
+end
+
+local function action(parent, text, cb)
+	local r = row(parent, text)
+	new("TextLabel", {
+		Size = UDim2.fromOffset(18, ROW_H),
+		Position = UDim2.new(1, -26, 0, 0),
+		BackgroundTransparency = 1,
+		Text = "›",
+		Font = Enum.Font.GothamBold,
+		TextSize = 18,
+		TextColor3 = T.accent,
 		ZIndex = 2,
 	}, r)
 
-	track(r.MouseEnter:Connect(function() r.BackgroundColor3 = T.cardHover end))
-	track(r.MouseLeave:Connect(function() r.BackgroundColor3 = T.card end))
-	track(r.MouseButton1Click:Connect(function()
-		copy(e.text)
-		TweenService:Create(r, TweenInfo.new(0.1), { BackgroundColor3 = T.accent }):Play()
-		task.delay(0.2, function()
+	local btn = new("TextButton", {
+		Size = UDim2.new(1, 0, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 3,
+	}, r)
+
+	btn.MouseEnter:Connect(function() r.BackgroundColor3 = T.cardHover end)
+	btn.MouseLeave:Connect(function() r.BackgroundColor3 = T.card end)
+	btn.MouseButton1Click:Connect(function()
+		TweenService:Create(r, TweenInfo.new(0.12), { BackgroundColor3 = T.accent }):Play()
+		task.delay(0.15, function()
 			if r.Parent then
 				TweenService:Create(r, TweenInfo.new(0.2), { BackgroundColor3 = T.card }):Play()
 			end
 		end)
-	end))
+		cb()
+	end)
 end
 
-local function render()
-	for _, c in ipairs(list:GetChildren()) do
-		if c:IsA("TextButton") then c:Destroy() end
+local function slider(parent, text, min, max, default, onChange)
+	local r = new("Frame", {
+		Size = UDim2.new(1, -4, 0, 46),
+		BackgroundColor3 = T.card,
+		BorderSizePixel = 0,
+		LayoutOrder = nxt(),
+		ZIndex = 2,
+	}, parent)
+	corner(r, 10)
+	stroke(r)
+
+	local label = new("TextLabel", {
+		Size = UDim2.new(1, -24, 0, 18),
+		Position = UDim2.fromOffset(12, 6),
+		BackgroundTransparency = 1,
+		Font = Enum.Font.GothamMedium,
+		TextSize = 13,
+		TextColor3 = T.text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 2,
+	}, r)
+
+	local bar = new("Frame", {
+		Position = UDim2.fromOffset(12, 30),
+		Size = UDim2.new(1, -24, 0, 6),
+		BackgroundColor3 = T.off,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, r)
+	corner(bar, 3)
+
+	local fill = new("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		BackgroundColor3 = T.accent,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, bar)
+	corner(fill, 3)
+
+	local function apply(rel)
+		local v = math.floor(min + rel * (max - min))
+		fill.Size = UDim2.new(rel, 0, 1, 0)
+		label.Text = text .. ": " .. v
+		onChange(v)
 	end
-	counter = 0
-	local list2 = filtered()
-	local start = math.max(1, #list2 - SHOW + 1)
-	for i = start, #list2 do addRow(list2[i]) end
-	list.CanvasPosition = Vector2.new(0, math.huge)
+
+	local dragging = false
+	bar.InputBegan:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			apply(math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1))
+		end
+	end)
+	track(UIS.InputChanged:Connect(function(i)
+		if dragging and i.UserInputType == Enum.UserInputType.MouseMovement then
+			apply(math.clamp((i.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1))
+		end
+	end))
+	track(UIS.InputEnded:Connect(function(i)
+		if i.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end
+	end))
+
+	apply((default - min) / (max - min))
 end
 
--- atualização limitada: só renderiza quando visível e com mudança
-task.spawn(function()
-	while true do
-		task.wait(REFRESH)
-		if main.Visible and dirty then
-			dirty = false
-			render()
+-- ============ DISPARO DE REMOTE ============
+local function fire(key, ...)
+	local name = REMOTES[key]
+	if not name or name:find("^FILL") then
+		warn("[BLR] remote '" .. key .. "' ainda não configurado")
+		return
+	end
+	local r = RS:FindFirstChild(name, true)
+	if not r then
+		warn("[BLR] remote não encontrado: " .. name)
+	elseif r:IsA("RemoteEvent") then
+		r:FireServer(...)
+	elseif r:IsA("RemoteFunction") then
+		task.spawn(function() r:InvokeServer(...) end)
+	end
+end
+
+-- ============ COLUNA 1: JOGADOR ============
+local colJogador = column(1, "Jogador")
+toggle(colJogador, "Sem cooldown", function(on) state.noCooldown = on end)
+toggle(colJogador, "Estamina infinita", function(on) state.infStamina = on end)
+toggle(colJogador, "Ativar velocidade", function(on) state.speedOn = on end)
+slider(colJogador, "Velocidade", 16, 200, 16, function(v) state.speed = v end)
+
+-- ============ COLUNA 2: TAMANHO E CÂMERA ============
+local colTamanho = column(2, "Tamanho e câmera")
+action(colTamanho, "Aumentar", function() state.size = math.min(state.size + 0.1, 2) end)
+action(colTamanho, "Diminuir", function() state.size = math.max(state.size - 0.1, 0.5) end)
+action(colTamanho, "Resetar tamanho", function() state.size = 1 end)
+toggle(colTamanho, "Câmera livre", function(on) state.freeCam = on end)
+
+-- ============ COLUNA 3: AÇÕES DO SERVIDOR ============
+local colServidor = column(3, "Ações do servidor")
+action(colServidor, "Fluxo máximo", function() fire("flow") end)
+action(colServidor, "Despertar", function() fire("awaken") end)
+action(colServidor, "Despertar secreto", function() fire("secretAwaken") end)
+action(colServidor, "Trocar personagem", function() fire("changeChar") end)
+action(colServidor, "Entregar painel", function() fire("giveUI") end)
+
+-- ============ LOOP ============
+local maxStamina
+local function findValueContaining(word)
+	local roots = { player.Character, player:FindFirstChild("leaderstats"), player }
+	for _, root in ipairs(roots) do
+		if root then
+			for _, d in ipairs(root:GetDescendants()) do
+				if (d:IsA("NumberValue") or d:IsA("IntValue")) and d.Name:lower():find(word) then
+					return d
+				end
+			end
 		end
 	end
-end)
+end
 
+local yaw, pitch = 0, 0
+local wasFree = false
+
+track(RunService.Heartbeat:Connect(function()
+	if not alive then return end
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+	if hum then
+		if state.speedOn then hum.WalkSpeed = state.speed end
+		local h = hum:FindFirstChild("BodyHeightScale")
+		if h then
+			h.Value = state.size
+			hum.BodyWidthScale.Value = state.size
+			hum.BodyDepthScale.Value = state.size
+			hum.HeadScale.Value = state.size
+		end
+	end
+
+	if state.infStamina then
+		local st = findValueContaining("stamina")
+		if st then
+			maxStamina = math.max(maxStamina or 0, st.Value)
+			st.Value = maxStamina
+		end
+	end
+
+	if state.noCooldown and char then
+		for _, d in ipairs(char:GetDescendants()) do
+			if (d:IsA("NumberValue") or d:IsA("IntValue")) and d.Name:lower():find("cooldown") then
+				d.Value = 0
+			end
+		end
+	end
+end))
+
+track(RunService.RenderStepped:Connect(function(dt)
+	if not alive then return end
+	if not state.freeCam then
+		if wasFree then
+			camera.CameraType = Enum.CameraType.Custom
+			wasFree = false
+		end
+		return
+	end
+	if not wasFree then
+		local lv = camera.CFrame.LookVector
+		yaw = math.atan2(-lv.X, -lv.Z)
+		pitch = math.asin(lv.Y)
+		camera.CameraType = Enum.CameraType.Scriptable
+		wasFree = true
+	end
+
+	if UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		local d = UIS:GetMouseDelta()
+		yaw -= d.X * 0.003
+		pitch = math.clamp(pitch - d.Y * 0.003, -1.4, 1.4)
+	end
+
+	local rot = CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
+	local move = Vector3.zero
+	if UIS:IsKeyDown(Enum.KeyCode.W) then move += rot.LookVector end
+	if UIS:IsKeyDown(Enum.KeyCode.S) then move -= rot.LookVector end
+	if UIS:IsKeyDown(Enum.KeyCode.D) then move += rot.RightVector end
+	if UIS:IsKeyDown(Enum.KeyCode.A) then move -= rot.RightVector end
+	if UIS:IsKeyDown(Enum.KeyCode.E) then move += Vector3.yAxis end
+	if UIS:IsKeyDown(Enum.KeyCode.Q) then move -= Vector3.yAxis end
+
+	local pos = camera.CFrame.Position
+	if move.Magnitude > 0 then pos += move.Unit * 60 * dt end
+	camera.CFrame = CFrame.new(pos) * rot
+end))
+
+-- ============ DESTRUIR (não chamada por enquanto) ============
+local function destroy()
+	if not alive then return end
+	alive = false
+	for _, c in ipairs(conns) do c:Disconnect() end
+	table.clear(conns)
+
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		if state.speedOn then hum.WalkSpeed = 16 end
+		if hum:FindFirstChild("BodyHeightScale") then
+			hum.BodyHeightScale.Value = 1
+			hum.BodyWidthScale.Value = 1
+			hum.BodyDepthScale.Value = 1
+			hum.HeadScale.Value = 1
+		end
+	end
+
+	if wasFree then camera.CameraType = Enum.CameraType.Custom end
+	gui:Destroy()
+end
+
+-- RightShift esconde/mostra
 track(UIS.InputBegan:Connect(function(i, gp)
+	if not alive then return end
 	if not gp and i.KeyCode == Enum.KeyCode.RightShift then
 		setVisible(not main.Visible)
 	end
 end))
-
-setVisible(true)
-dirty = true
