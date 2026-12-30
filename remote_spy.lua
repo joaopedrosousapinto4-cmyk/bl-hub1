@@ -1,40 +1,58 @@
--- CCPanel diagnóstico (mobile, leve). Só escuta eventos, não altera nada.
-local RS = game:GetService("ReplicatedStorage")
+-- Libera painel CC (client-side). Delta mobile.
+-- FILL: se souber o nome exato do frame/botão do CC, coloque aqui. Ex: "CCFrame"
+local TARGET_NAME = "CC"
 
-local ok, svc = pcall(function()
-	return RS:WaitForChild("Packages", 10)
-		:WaitForChild("Knit", 10)
-		:WaitForChild("Services", 10)
-		:WaitForChild("CCPanelService", 10)
+local Players = game:GetService("Players")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local function isTarget(obj)
+	return obj.Name:lower():find(TARGET_NAME:lower(), 1, true) ~= nil
+end
+
+local function unlockGui(obj)
+	if obj:IsA("ScreenGui") then
+		obj.Enabled = true
+	elseif obj:IsA("GuiObject") then
+		obj.Visible = true
+		obj.Active = true
+		obj.Interactable = true
+	end
+end
+
+local function hideLocks(root)
+	for _, d in ipairs(root:GetDescendants()) do
+		local n = d.Name:lower()
+		if (n:find("lock") or n:find("locked")) and d:IsA("GuiObject") then
+			d.Visible = false
+		end
+	end
+end
+
+local function unlockAll()
+	local found = 0
+	for _, obj in ipairs(playerGui:GetDescendants()) do
+		if isTarget(obj) then
+			unlockGui(obj)
+			local parent = obj.Parent
+			while parent and parent ~= playerGui do
+				unlockGui(parent)
+				parent = parent.Parent
+			end
+			found += 1
+		end
+	end
+	hideLocks(playerGui)
+	return found
+end
+
+local count = unlockAll()
+print("[CC] elementos encontrados:", count)
+
+-- Reaplica se a UI for recarregada
+playerGui.DescendantAdded:Connect(function(obj)
+	if isTarget(obj) then
+		task.wait()
+		unlockGui(obj)
+	end
 end)
-
-if not ok or not svc then
-	warn("[CCDBG] CCPanelService não encontrado. Erro: " .. tostring(svc))
-	return
-end
-
-local RE = svc:FindFirstChild("RE")
-if not RE then
-	warn("[CCDBG] pasta RE não encontrada")
-	return
-end
-
-local function fmt(...)
-	local args = table.pack(...)
-	local parts = {}
-	for i = 1, args.n do
-		local v = args[i]
-		parts[i] = type(v) == "table" and "{table}" or tostring(v)
-	end
-	return table.concat(parts, ", ")
-end
-
-for _, ev in ipairs(RE:GetChildren()) do
-	if ev:IsA("RemoteEvent") then
-		ev.OnClientEvent:Connect(function(...)
-			print("[CCDBG] S>C " .. ev.Name .. " | " .. fmt(...))
-		end)
-	end
-end
-
-print("[CCDBG] ativo. Abra o painel CC e copie o output.")
