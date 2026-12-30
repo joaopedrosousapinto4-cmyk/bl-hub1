@@ -1,4 +1,4 @@
--- Remote Spy v2 (hookfunction + canvas manual + contador)
+-- Remote Spy v4 (erro sempre visível no título, status com fundo)
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -48,6 +48,7 @@ end
 local logLines = {}
 local MAX_LINES = 500
 local totalCalls = 0
+local statusLines = {}
 
 local function pushLine(line)
 	totalCalls += 1
@@ -55,7 +56,10 @@ local function pushLine(line)
 	if #logLines > MAX_LINES then
 		table.remove(logLines, 1)
 	end
-	print(line) -- backup: aparece no console mesmo se a UI bugar
+end
+
+local function pushStatus(line)
+	table.insert(statusLines, line)
 end
 
 ----------------------------------------------------------------
@@ -68,7 +72,7 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = game:GetService("CoreGui")
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 340, 0, 420)
+frame.Size = UDim2.new(0, 340, 0, 460)
 frame.Position = UDim2.new(0, 10, 0, 60)
 frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 frame.BorderSizePixel = 0
@@ -79,15 +83,29 @@ frame.Parent = gui
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 24)
 title.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-title.Text = "Remote Spy — 0 calls"
+title.Text = "Remote Spy — carregando..."
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.Code
 title.TextSize = 14
 title.Parent = frame
 
+local statusBox = Instance.new("TextLabel")
+statusBox.Size = UDim2.new(1, -8, 0, 40)
+statusBox.Position = UDim2.new(0, 4, 0, 26)
+statusBox.BackgroundColor3 = Color3.fromRGB(50, 35, 0) -- fundo visível mesmo sem texto
+statusBox.BorderSizePixel = 0
+statusBox.TextColor3 = Color3.fromRGB(255, 200, 0)
+statusBox.Font = Enum.Font.Code
+statusBox.TextSize = 11
+statusBox.TextWrapped = true
+statusBox.TextXAlignment = Enum.TextXAlignment.Left
+statusBox.TextYAlignment = Enum.TextYAlignment.Top
+statusBox.Text = "iniciando..."
+statusBox.Parent = frame
+
 local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, -8, 1, -64)
-scroll.Position = UDim2.new(0, 4, 0, 28)
+scroll.Size = UDim2.new(1, -8, 1, -140)
+scroll.Position = UDim2.new(0, 4, 0, 68)
 scroll.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 scroll.BorderSizePixel = 0
 scroll.ScrollBarThickness = 6
@@ -119,6 +137,7 @@ copyBtn.Parent = frame
 
 local function refreshDisplay()
 	title.Text = "Remote Spy — " .. totalCalls .. " calls"
+	statusBox.Text = (#statusLines > 0) and table.concat(statusLines, " | ") or "(status vazio)"
 	local shown = {}
 	local total = #logLines
 	local startIdx = math.max(1, total - 40)
@@ -126,13 +145,12 @@ local function refreshDisplay()
 		table.insert(shown, logLines[i])
 	end
 	logBox.Text = table.concat(shown, "\n")
-	-- canvas manual: ~3 linhas de 14px por entrada (wrap), sobra de margem
 	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 42))
 	scroll.CanvasPosition = Vector2.new(0, math.huge)
 end
 
 copyBtn.MouseButton1Click:Connect(function()
-	local full = table.concat(logLines, "\n")
+	local full = table.concat(statusLines, "\n") .. "\n----\n" .. table.concat(logLines, "\n")
 	if setclipboard then
 		setclipboard(full)
 		copyBtn.Text = "Copiado!"
@@ -144,127 +162,154 @@ copyBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
+refreshDisplay() -- prova de vida imediata, antes de qualquer hook
+
 ----------------------------------------------------------------
--- Hook de saída: FireServer / InvokeServer via hookfunction
--- (patch na função C compartilhada por todos os Remotes)
+-- A partir daqui, tudo embrulhado — qualquer erro aparece no título
 ----------------------------------------------------------------
-local probe = Instance.new("RemoteEvent")
-local fireServerFn = probe.FireServer
-local invokeServerFn = probe.InvokeServer
-probe:Destroy()
+local setupOk, setupErr = pcall(function()
 
-local hookOk = false
-
-if hookfunction then
-	local oldFire
-	local okFire, errFire = pcall(function()
-		oldFire = hookfunction(fireServerFn, function(self, ...)
-			local args = {...}
-			local n = select("#", ...)
-			local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
-			if ok and isRemote then
-				pushLine(string.format("[C>S] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
-				task.defer(refreshDisplay)
-			end
-			return oldFire(self, ...)
-		end)
-	end)
-
-	local oldInvoke
-	local okInvoke, errInvoke = pcall(function()
-		oldInvoke = hookfunction(invokeServerFn, function(self, ...)
-			local args = {...}
-			local n = select("#", ...)
-			local ok, isRemote = pcall(function() return self:IsA("RemoteFunction") end)
-			if ok and isRemote then
-				pushLine(string.format("[C>S] %s.InvokeServer(%s)", remotePath(self), argsToStr(args, n)))
-				task.defer(refreshDisplay)
-			end
-			return oldInvoke(self, ...)
-		end)
-	end)
-
-	hookOk = okFire and okInvoke
-	if not hookOk then
-		print("[RemoteSpy] hookfunction falhou:", errFire, errInvoke)
+	local function safeWrap(fn)
+		if newcclosure then
+			return newcclosure(fn)
+		end
+		return fn
 	end
-else
-	print("[RemoteSpy] hookfunction indisponível neste executor")
-end
 
-----------------------------------------------------------------
--- Fallback: __namecall, só se hookfunction não pegou
-----------------------------------------------------------------
-if not hookOk and hookmetamethod then
-	local oldNamecall
-	local ok, err = pcall(function()
-		oldNamecall = hookmetamethod(game, "__namecall", function(self, ...)
-			local okMethod, method = pcall(getnamecallmethod)
-			if okMethod and (method == "FireServer" or method == "InvokeServer") then
-				local okIs, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
-				if okIs and isRemote then
-					local args = {...}
-					local n = select("#", ...)
-					pushLine(string.format("[C>S] %s.%s(%s)", remotePath(self), method, argsToStr(args, n)))
+	----------------------------------------------------------------
+	-- Hook de saída
+	----------------------------------------------------------------
+	local probe = Instance.new("RemoteEvent")
+	local fireServerFn = probe.FireServer
+	local invokeServerFn = probe.InvokeServer
+	probe:Destroy()
+
+	local hookOk = false
+
+	if hookfunction then
+		local oldFire
+		local okFire, errFire = pcall(function()
+			oldFire = hookfunction(fireServerFn, safeWrap(function(self, ...)
+				local n = select("#", ...)
+				local args = {...}
+				local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
+				if ok and isRemote then
+					pushLine(string.format("[C>S] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
 					task.defer(refreshDisplay)
 				end
-			end
-			return oldNamecall(self, ...)
+				return oldFire(self, ...)
+			end))
 		end)
-	end)
-	if ok then hookOk = true else print("[RemoteSpy] __namecall falhou:", err) end
-end
 
-if not hookOk then
-	title.Text = "Remote Spy — HOOK FALHOU (ver console)"
-end
-
-----------------------------------------------------------------
--- Entrada: OnClientEvent / OnClientInvoke (normal, sem hook)
-----------------------------------------------------------------
-local hookedRemotes = {}
-
-local function hookRemote(remote)
-	if hookedRemotes[remote] then return end
-	hookedRemotes[remote] = true
-
-	if remote:IsA("RemoteEvent") then
-		remote.OnClientEvent:Connect(function(...)
-			local args = {...}
-			local n = select("#", ...)
-			pushLine(string.format("[S>C] %s.OnClientEvent(%s)", remotePath(remote), argsToStr(args, n)))
-			task.defer(refreshDisplay)
+		local oldInvoke
+		local okInvoke, errInvoke = pcall(function()
+			oldInvoke = hookfunction(invokeServerFn, safeWrap(function(self, ...)
+				local n = select("#", ...)
+				local args = {...}
+				local ok, isRemote = pcall(function() return self:IsA("RemoteFunction") end)
+				if ok and isRemote then
+					pushLine(string.format("[C>S] %s.InvokeServer(%s)", remotePath(self), argsToStr(args, n)))
+					task.defer(refreshDisplay)
+				end
+				return oldInvoke(self, ...)
+			end))
 		end)
-	elseif remote:IsA("RemoteFunction") then
-		local old = remote.OnClientInvoke
-		remote.OnClientInvoke = function(...)
-			local args = {...}
-			local n = select("#", ...)
-			pushLine(string.format("[S>C] %s.OnClientInvoke(%s)", remotePath(remote), argsToStr(args, n)))
-			task.defer(refreshDisplay)
-			if old then return old(...) end
+
+		hookOk = okFire and okInvoke
+		if hookOk then
+			pushStatus("hookfunction OK")
+		else
+			pushStatus("hookfunction FALHOU: " .. tostring(errFire) .. " / " .. tostring(errInvoke))
+		end
+	else
+		pushStatus("hookfunction não existe")
+	end
+
+	----------------------------------------------------------------
+	-- Fallback: __namecall
+	----------------------------------------------------------------
+	if not hookOk and hookmetamethod then
+		local oldNamecall
+		local ok, err = pcall(function()
+			oldNamecall = hookmetamethod(game, "__namecall", safeWrap(function(self, ...)
+				local okMethod, method = pcall(getnamecallmethod)
+				if okMethod and (method == "FireServer" or method == "InvokeServer") then
+					local okIs, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
+					if okIs and isRemote then
+						local n = select("#", ...)
+						local args = {...}
+						pushLine(string.format("[C>S] %s.%s(%s)", remotePath(self), method, argsToStr(args, n)))
+						task.defer(refreshDisplay)
+					end
+				end
+				return oldNamecall(self, ...)
+			end))
+		end)
+		if ok then
+			hookOk = true
+			pushStatus("__namecall OK (fallback)")
+		else
+			pushStatus("__namecall FALHOU: " .. tostring(err))
 		end
 	end
-end
 
-local function scanExisting(root)
-	local count = 0
-	for _, d in ipairs(root:GetDescendants()) do
+	if not hookOk then
+		pushStatus("NENHUM HOOK DE SAÍDA FUNCIONOU")
+	end
+
+	----------------------------------------------------------------
+	-- Entrada: OnClientEvent / OnClientInvoke
+	----------------------------------------------------------------
+	local hookedRemotes = {}
+
+	local function hookRemote(remote)
+		if hookedRemotes[remote] then return end
+		hookedRemotes[remote] = true
+
+		if remote:IsA("RemoteEvent") then
+			remote.OnClientEvent:Connect(function(...)
+				local n = select("#", ...)
+				local args = {...}
+				pushLine(string.format("[S>C] %s.OnClientEvent(%s)", remotePath(remote), argsToStr(args, n)))
+				task.defer(refreshDisplay)
+			end)
+		elseif remote:IsA("RemoteFunction") then
+			local old = remote.OnClientInvoke
+			remote.OnClientInvoke = function(...)
+				local n = select("#", ...)
+				local args = {...}
+				pushLine(string.format("[S>C] %s.OnClientInvoke(%s)", remotePath(remote), argsToStr(args, n)))
+				task.defer(refreshDisplay)
+				if old then return old(...) end
+			end
+		end
+	end
+
+	local function scanExisting(root)
+		local count = 0
+		for _, d in ipairs(root:GetDescendants()) do
+			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
+				hookRemote(d)
+				count += 1
+			end
+		end
+		return count
+	end
+
+	local found = scanExisting(game:GetService("ReplicatedStorage"))
+	pushStatus(found .. " remotes hookados (entrada)")
+
+	game:GetService("ReplicatedStorage").DescendantAdded:Connect(function(d)
 		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
 			hookRemote(d)
-			count += 1
 		end
-	end
-	return count
-end
+	end)
 
-local found = scanExisting(game:GetService("ReplicatedStorage"))
-print("[RemoteSpy] remotes existentes hookados:", found, "| hookOk:", hookOk)
-
-game:GetService("ReplicatedStorage").DescendantAdded:Connect(function(d)
-	if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-		hookRemote(d)
-	end
 end)
+
+if not setupOk then
+	pushStatus("ERRO FATAL NO SETUP: " .. tostring(setupErr))
+	title.Text = "Remote Spy — ERRO (ver status)"
+end
 
 refreshDisplay()
