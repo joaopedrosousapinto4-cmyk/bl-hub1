@@ -1,43 +1,58 @@
--- Módulo de partida: habilidades + chute + drible (esqueleto)
+-- Teste de conexão com os remotes confirmados nos logs
 local RS = game:GetService("ReplicatedStorage")
-local Services = RS.Packages.Knit.Services
 
-local Ball    = Services.BallService.RE
-local Ability = Services.AbilityService.RE
-local Flow    = Services.FlowService.RE
-local Stamina = Services.StaminaService.RE
-
-local ABILITIES = { "PerfectionShot", "HeelFlick", "CelestialDestruction" }
-local readyAt = {}  -- readyAt[nome] = os.clock() quando fica pronta
-
-local function isReady(name)
-    return (readyAt[name] or 0) <= os.clock()
+local function log(msg)
+    print("[Lunyx] " .. msg)
 end
 
-local function useAbility(name, cd)
-    if not isReady(name) then return false end
-    Ability:FireServer(name)
-    readyAt[name] = os.clock() + (cd or 30) -- FILL: cooldown real por habilidade
-    return true
+local function getRemote(path)
+    local obj = RS
+    for _, name in ipairs(path) do
+        obj = obj:FindFirstChild(name)
+        if not obj then
+            log("NÃO ACHEI: " .. table.concat(path, ".") .. " (falhou em '" .. name .. "')")
+            return nil
+        end
+    end
+    log("OK: " .. table.concat(path, "."))
+    return obj
 end
 
-local function dribbleBall(ballId)
-    Ball:FireServer(ballId, 3)
+local S = { "Packages", "Knit", "Services" }
+
+local function svc(...)
+    local p = table.clone(S)
+    for _, v in ipairs({...}) do table.insert(p, v) end
+    return p
 end
 
-local function shoot(power, dir)
-    Ball:FireServer(power, nil, nil, dir.X, dir.Y, dir.Z)
+local Emote   = getRemote(svc("EmoteService", "RE", "Emote"))
+local Ability = getRemote(svc("AbilityService", "RE", "Ability"))
+local Shoot   = getRemote(svc("BallService", "RE", "Shoot"))
+local Flow    = getRemote(svc("FlowService", "RE", "Activate"))
+
+task.wait(2)
+
+-- Teste 1: emote (inofensivo, prova que o FireServer chega no servidor)
+if Emote then
+    Emote:FireServer("Helicopter")
+    log("emote enviado. Seu personagem deve fazer o emote.")
 end
 
-local function flickShot()
-    Ball:FireServer(50, 25, "Flick")
+task.wait(2)
+
+-- Teste 2: ativar Flow
+if Flow then
+    Flow:FireServer()
+    log("flow ativado")
 end
 
-return {
-    useAbility = useAbility,
-    dribbleBall = dribbleBall,
-    shoot = shoot,
-    flickShot = flickShot,
-    isReady = isReady,
-    activateFlow = function() Flow:FireServer() end,
-}
+task.wait(2)
+
+-- Teste 3: habilidade (só funciona com a partida em andamento)
+if Ability then
+    Ability:FireServer("PerfectionShot")
+    log("habilidade enviada: PerfectionShot")
+end
+
+log("teste concluído")
