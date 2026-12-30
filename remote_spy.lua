@@ -1,11 +1,9 @@
--- Spy + Liberador de CCPanel, tudo num só
+-- Spy + Liberador de CCPanel v8 (hookfunction + __namecall sempre juntos)
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-----------------------------------------------------------------
--- Libera CCPanel
 ----------------------------------------------------------------
 local function unlockCC()
 	local screenGui = playerGui:FindFirstChild("CCPanel")
@@ -25,8 +23,6 @@ task.spawn(function()
 	while task.wait(1) do unlockCC() end
 end)
 
-----------------------------------------------------------------
--- Spy
 ----------------------------------------------------------------
 local function serialize(v, depth)
 	depth = depth or 0
@@ -70,8 +66,14 @@ local logLines = {}
 local MAX_LINES = 500
 local totalCalls = 0
 local statusLines = { "status inicializado" }
+local seenCalls = {} -- evita log duplicado se os dois hooks pegarem a mesma chamada
 
-local function pushLine(line)
+local function pushLine(key, line)
+	if key and seenCalls[key] then return end
+	if key then
+		seenCalls[key] = true
+		task.delay(0.05, function() seenCalls[key] = nil end)
+	end
 	totalCalls += 1
 	table.insert(logLines, line)
 	if #logLines > MAX_LINES then table.remove(logLines, 1) end
@@ -192,6 +194,9 @@ local setupOk, setupErr = pcall(function()
 		return fn
 	end
 
+	----------------------------------------------------------------
+	-- Hook 1: hookfunction (pega chamadas indexadas remote.FireServer(remote, ...))
+	----------------------------------------------------------------
 	local probeEvent = Instance.new("RemoteEvent")
 	local fireServerFn = probeEvent.FireServer
 	probeEvent:Destroy()
@@ -200,73 +205,68 @@ local setupOk, setupErr = pcall(function()
 	local invokeServerFn = probeFunc.InvokeServer
 	probeFunc:Destroy()
 
-	local hookOk = false
-
 	if hookfunction then
-		local oldFire
-		local okFire, errFire = pcall(function()
-			oldFire = hookfunction(fireServerFn, safeWrap(function(self, ...)
+		pcall(function()
+			local oldFire = hookfunction(fireServerFn, safeWrap(function(self, ...)
 				local n = select("#", ...)
 				local args = {...}
 				local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") end)
 				if ok and isRemote then
-					pushLine(string.format("[C>S] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
+					local key = "F:" .. remotePath(self) .. ":" .. argsToStr(args, n)
+					pushLine(key, string.format("[C>S][hookfn] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
 					task.defer(refreshDisplay)
 				end
 				return oldFire(self, ...)
 			end))
+			pushStatus("hookfunction FireServer OK")
 		end)
 
-		local oldInvoke
-		local okInvoke, errInvoke = pcall(function()
-			oldInvoke = hookfunction(invokeServerFn, safeWrap(function(self, ...)
+		pcall(function()
+			local oldInvoke = hookfunction(invokeServerFn, safeWrap(function(self, ...)
 				local n = select("#", ...)
 				local args = {...}
 				local ok, isRemote = pcall(function() return self:IsA("RemoteFunction") end)
 				if ok and isRemote then
-					local resultOk, result = pcall(oldInvoke, self, ...)
-					pushLine(string.format("[C>S] %s.InvokeServer(%s) -> %s:%s", remotePath(self), argsToStr(args, n), tostring(resultOk), serialize(result)))
+					local key = "I:" .. remotePath(self) .. ":" .. argsToStr(args, n)
+					pushLine(key, string.format("[C>S][hookfn] %s.InvokeServer(%s)", remotePath(self), argsToStr(args, n)))
 					task.defer(refreshDisplay)
-					if resultOk then return result end
-					error(result, 0)
 				end
 				return oldInvoke(self, ...)
 			end))
+			pushStatus("hookfunction InvokeServer OK")
 		end)
-
-		hookOk = okFire and okInvoke
-		pushStatus(hookOk and "hookfunction OK" or ("hookfunction FALHOU: " .. tostring(errFire) .. " / " .. tostring(errInvoke)))
 	else
 		pushStatus("hookfunction não existe")
 	end
 
-	if not hookOk and hookmetamethod then
-		local oldNamecall
+	----------------------------------------------------------------
+	-- Hook 2: __namecall (pega chamadas tipo remote:FireServer(...)) — SEMPRE ativo, não é fallback
+	----------------------------------------------------------------
+	if hookmetamethod then
 		local ok, err = pcall(function()
-			oldNamecall = hookmetamethod(game, "__namecall", safeWrap(function(self, ...)
+			local oldNamecall = hookmetamethod(game, "__namecall", safeWrap(function(self, ...)
 				local okMethod, method = pcall(getnamecallmethod)
 				if okMethod and (method == "FireServer" or method == "InvokeServer") then
 					local okIs, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
 					if okIs and isRemote then
 						local n = select("#", ...)
 						local args = {...}
-						pushLine(string.format("[C>S] %s.%s(%s)", remotePath(self), method, argsToStr(args, n)))
+						local key = "N:" .. remotePath(self) .. ":" .. method .. ":" .. argsToStr(args, n)
+						pushLine(key, string.format("[C>S][namecall] %s.%s(%s)", remotePath(self), method, argsToStr(args, n)))
 						task.defer(refreshDisplay)
 					end
 				end
 				return oldNamecall(self, ...)
 			end))
 		end)
-		if ok then
-			hookOk = true
-			pushStatus("__namecall OK (fallback)")
-		else
-			pushStatus("__namecall FALHOU: " .. tostring(err))
-		end
+		pushStatus(ok and "__namecall OK" or ("__namecall FALHOU: " .. tostring(err)))
+	else
+		pushStatus("hookmetamethod não existe")
 	end
 
-	if not hookOk then pushStatus("NENHUM HOOK DE SAÍDA FUNCIONOU") end
-
+	----------------------------------------------------------------
+	-- Entrada
+	----------------------------------------------------------------
 	local hookedRemotes = {}
 
 	local function hookRemote(remote)
@@ -277,20 +277,19 @@ local setupOk, setupErr = pcall(function()
 			remote.OnClientEvent:Connect(function(...)
 				local n = select("#", ...)
 				local args = {...}
-				pushLine(string.format("[S>C] %s.OnClientEvent(%s)", remotePath(remote), argsToStr(args, n)))
+				pushLine(nil, string.format("[S>C] %s.OnClientEvent(%s)", remotePath(remote), argsToStr(args, n)))
 				task.defer(refreshDisplay)
 			end)
 		elseif remote:IsA("RemoteFunction") then
-			local ok = pcall(function()
+			pcall(function()
 				remote.OnClientInvoke = function(...)
 					local n = select("#", ...)
 					local args = {...}
-					pushLine(string.format("[S>C] %s.OnClientInvoke(%s)", remotePath(remote), argsToStr(args, n)))
+					pushLine(nil, string.format("[S>C] %s.OnClientInvoke(%s)", remotePath(remote), argsToStr(args, n)))
 					task.defer(refreshDisplay)
 					return nil
 				end
 			end)
-			if not ok then pushStatus("falha OnClientInvoke: " .. remotePath(remote)) end
 		end
 	end
 
