@@ -1,4 +1,4 @@
--- Remote Spy v4 (erro sempre visível no título, status com fundo)
+-- Remote Spy v6 (fix: RemoteFunction para InvokeServer)
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -48,7 +48,7 @@ end
 local logLines = {}
 local MAX_LINES = 500
 local totalCalls = 0
-local statusLines = {}
+local statusLines = { "status inicializado" }
 
 local function pushLine(line)
 	totalCalls += 1
@@ -68,57 +68,57 @@ end
 local gui = Instance.new("ScreenGui")
 gui.Name = "RemoteSpyUI"
 gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.IgnoreGuiInset = true
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = game:GetService("CoreGui")
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 340, 0, 460)
-frame.Position = UDim2.new(0, 10, 0, 60)
-frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+frame.Size = UDim2.new(0.5, 0, 0.6, 0)
+frame.Position = UDim2.new(0.02, 0, 0.1, 0)
+frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
 frame.BorderSizePixel = 0
 frame.Active = true
 frame.Draggable = true
 frame.Parent = gui
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 24)
-title.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-title.Text = "Remote Spy — carregando..."
+title.Size = UDim2.new(1, 0, 0.08, 0)
+title.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+title.Text = "Remote Spy — 0 calls"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
-title.Font = Enum.Font.Code
-title.TextSize = 14
+title.Font = Enum.Font.SourceSansBold
+title.TextScaled = true
 title.Parent = frame
 
 local statusBox = Instance.new("TextLabel")
-statusBox.Size = UDim2.new(1, -8, 0, 40)
-statusBox.Position = UDim2.new(0, 4, 0, 26)
-statusBox.BackgroundColor3 = Color3.fromRGB(50, 35, 0) -- fundo visível mesmo sem texto
+statusBox.Size = UDim2.new(1, 0, 0.12, 0)
+statusBox.Position = UDim2.new(0, 0, 0.08, 0)
+statusBox.BackgroundColor3 = Color3.fromRGB(80, 55, 0)
 statusBox.BorderSizePixel = 0
-statusBox.TextColor3 = Color3.fromRGB(255, 200, 0)
-statusBox.Font = Enum.Font.Code
-statusBox.TextSize = 11
+statusBox.TextColor3 = Color3.fromRGB(255, 220, 100)
+statusBox.Font = Enum.Font.SourceSansBold
+statusBox.TextScaled = true
 statusBox.TextWrapped = true
-statusBox.TextXAlignment = Enum.TextXAlignment.Left
-statusBox.TextYAlignment = Enum.TextYAlignment.Top
 statusBox.Text = "iniciando..."
 statusBox.Parent = frame
 
 local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, -8, 1, -140)
-scroll.Position = UDim2.new(0, 4, 0, 68)
-scroll.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+scroll.Size = UDim2.new(1, 0, 0.72, 0)
+scroll.Position = UDim2.new(0, 0, 0.2, 0)
+scroll.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 6
-scroll.CanvasSize = UDim2.new(0, 0, 0, 2000)
+scroll.ScrollBarThickness = 10
+scroll.CanvasSize = UDim2.new(0, 0, 0, 3000)
 scroll.Parent = frame
 
 local logBox = Instance.new("TextLabel")
-logBox.Size = UDim2.new(1, -4, 0, 2000)
-logBox.Position = UDim2.new(0, 2, 0, 0)
+logBox.Size = UDim2.new(1, -8, 0, 3000)
+logBox.Position = UDim2.new(0, 4, 0, 0)
 logBox.BackgroundTransparency = 1
-logBox.TextColor3 = Color3.fromRGB(0, 255, 100)
-logBox.Font = Enum.Font.Code
-logBox.TextSize = 12
+logBox.TextColor3 = Color3.fromRGB(80, 255, 140)
+logBox.Font = Enum.Font.SourceSans
+logBox.TextSize = 20
 logBox.TextWrapped = true
 logBox.TextXAlignment = Enum.TextXAlignment.Left
 logBox.TextYAlignment = Enum.TextYAlignment.Top
@@ -126,13 +126,13 @@ logBox.Text = ""
 logBox.Parent = scroll
 
 local copyBtn = Instance.new("TextButton")
-copyBtn.Size = UDim2.new(1, -8, 0, 28)
-copyBtn.Position = UDim2.new(0, 4, 1, -32)
+copyBtn.Size = UDim2.new(1, 0, 0.08, 0)
+copyBtn.Position = UDim2.new(0, 0, 0.92, 0)
 copyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
 copyBtn.Text = "Copiar log"
 copyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 copyBtn.Font = Enum.Font.SourceSansBold
-copyBtn.TextSize = 16
+copyBtn.TextScaled = true
 copyBtn.Parent = frame
 
 local function refreshDisplay()
@@ -140,12 +140,12 @@ local function refreshDisplay()
 	statusBox.Text = (#statusLines > 0) and table.concat(statusLines, " | ") or "(status vazio)"
 	local shown = {}
 	local total = #logLines
-	local startIdx = math.max(1, total - 40)
+	local startIdx = math.max(1, total - 60)
 	for i = startIdx, total do
 		table.insert(shown, logLines[i])
 	end
 	logBox.Text = table.concat(shown, "\n")
-	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 42))
+	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 30))
 	scroll.CanvasPosition = Vector2.new(0, math.huge)
 end
 
@@ -162,10 +162,8 @@ copyBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
-refreshDisplay() -- prova de vida imediata, antes de qualquer hook
+refreshDisplay()
 
-----------------------------------------------------------------
--- A partir daqui, tudo embrulhado — qualquer erro aparece no título
 ----------------------------------------------------------------
 local setupOk, setupErr = pcall(function()
 
@@ -176,13 +174,14 @@ local setupOk, setupErr = pcall(function()
 		return fn
 	end
 
-	----------------------------------------------------------------
-	-- Hook de saída
-	----------------------------------------------------------------
-	local probe = Instance.new("RemoteEvent")
-	local fireServerFn = probe.FireServer
-	local invokeServerFn = probe.InvokeServer
-	probe:Destroy()
+	-- probes separados: RemoteEvent só tem FireServer, RemoteFunction só tem InvokeServer
+	local probeEvent = Instance.new("RemoteEvent")
+	local fireServerFn = probeEvent.FireServer
+	probeEvent:Destroy()
+
+	local probeFunc = Instance.new("RemoteFunction")
+	local invokeServerFn = probeFunc.InvokeServer
+	probeFunc:Destroy()
 
 	local hookOk = false
 
@@ -192,7 +191,7 @@ local setupOk, setupErr = pcall(function()
 			oldFire = hookfunction(fireServerFn, safeWrap(function(self, ...)
 				local n = select("#", ...)
 				local args = {...}
-				local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
+				local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") end)
 				if ok and isRemote then
 					pushLine(string.format("[C>S] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
 					task.defer(refreshDisplay)
@@ -216,18 +215,11 @@ local setupOk, setupErr = pcall(function()
 		end)
 
 		hookOk = okFire and okInvoke
-		if hookOk then
-			pushStatus("hookfunction OK")
-		else
-			pushStatus("hookfunction FALHOU: " .. tostring(errFire) .. " / " .. tostring(errInvoke))
-		end
+		pushStatus(hookOk and "hookfunction OK" or ("hookfunction FALHOU: " .. tostring(errFire) .. " / " .. tostring(errInvoke)))
 	else
 		pushStatus("hookfunction não existe")
 	end
 
-	----------------------------------------------------------------
-	-- Fallback: __namecall
-	----------------------------------------------------------------
 	if not hookOk and hookmetamethod then
 		local oldNamecall
 		local ok, err = pcall(function()
@@ -257,9 +249,6 @@ local setupOk, setupErr = pcall(function()
 		pushStatus("NENHUM HOOK DE SAÍDA FUNCIONOU")
 	end
 
-	----------------------------------------------------------------
-	-- Entrada: OnClientEvent / OnClientInvoke
-	----------------------------------------------------------------
 	local hookedRemotes = {}
 
 	local function hookRemote(remote)
