@@ -1,58 +1,39 @@
--- Teste de conexão com os remotes confirmados nos logs
+-- Diagnóstico CCPanelService (executor). Não altera nada no servidor.
 local RS = game:GetService("ReplicatedStorage")
 
-local function log(msg)
-    print("[Lunyx] " .. msg)
+local svc = RS:WaitForChild("Packages"):WaitForChild("Knit")
+	:WaitForChild("Services"):WaitForChild("CCPanelService")
+local RE = svc:WaitForChild("RE")
+local RF = svc:WaitForChild("RF")
+
+local function log(tag, ...)
+	local args = table.pack(...)
+	local parts = {}
+	for i = 1, args.n do
+		parts[i] = tostring(args[i])
+	end
+	print(string.format("[CCDBG] %s | %s", tag, table.concat(parts, ", ")))
 end
 
-local function getRemote(path)
-    local obj = RS
-    for _, name in ipairs(path) do
-        obj = obj:FindFirstChild(name)
-        if not obj then
-            log("NÃO ACHEI: " .. table.concat(path, ".") .. " (falhou em '" .. name .. "')")
-            return nil
-        end
-    end
-    log("OK: " .. table.concat(path, "."))
-    return obj
+-- Eventos vindos do servidor
+for _, ev in ipairs(RE:GetChildren()) do
+	if ev:IsA("RemoteEvent") then
+		ev.OnClientEvent:Connect(function(...)
+			log("S>C " .. ev.Name, ...)
+		end)
+	end
 end
 
-local S = { "Packages", "Knit", "Services" }
+-- Chamadas do cliente para o servidor (RemoteFunction)
+local old
+old = hookmetamethod(game, "__namecall", function(self, ...)
+	local method = getnamecallmethod()
+	if (method == "InvokeServer" or method == "FireServer")
+		and typeof(self) == "Instance"
+		and self:IsDescendantOf(svc) then
+		log("C>S " .. self.Name, ...)
+	end
+	return old(self, ...)
+end)
 
-local function svc(...)
-    local p = table.clone(S)
-    for _, v in ipairs({...}) do table.insert(p, v) end
-    return p
-end
-
-local Emote   = getRemote(svc("EmoteService", "RE", "Emote"))
-local Ability = getRemote(svc("AbilityService", "RE", "Ability"))
-local Shoot   = getRemote(svc("BallService", "RE", "Shoot"))
-local Flow    = getRemote(svc("FlowService", "RE", "Activate"))
-
-task.wait(2)
-
--- Teste 1: emote (inofensivo, prova que o FireServer chega no servidor)
-if Emote then
-    Emote:FireServer("Helicopter")
-    log("emote enviado. Seu personagem deve fazer o emote.")
-end
-
-task.wait(2)
-
--- Teste 2: ativar Flow
-if Flow then
-    Flow:FireServer()
-    log("flow ativado")
-end
-
-task.wait(2)
-
--- Teste 3: habilidade (só funciona com a partida em andamento)
-if Ability then
-    Ability:FireServer("PerfectionShot")
-    log("habilidade enviada: PerfectionShot")
-end
-
-log("teste concluído")
+print("[CCDBG] ativo. Abra o painel CC no jogo e observe o output.")
