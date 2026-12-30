@@ -1,81 +1,50 @@
--- Remote Spy v6 (fix: RemoteFunction para InvokeServer)
+-- GUI Dumper (acha o painel CC e seu estado real)
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
 
-----------------------------------------------------------------
-local function serialize(v, depth)
-	depth = depth or 0
-	if depth > 4 then return "..." end
-	local t = typeof(v)
-	if t == "string" then
-		return string.format("%q", v)
-	elseif t == "number" or t == "boolean" then
-		return tostring(v)
-	elseif t == "nil" then
-		return "nil"
-	elseif t == "Instance" then
-		local ok, full = pcall(function() return v:GetFullName() end)
-		return "<Instance:" .. (ok and full or tostring(v)) .. ">"
-	elseif t == "table" then
-		local parts = {}
-		for k, val in pairs(v) do
-			local key = (typeof(k) == "number") and ("[" .. k .. "]") or ("[" .. serialize(k, depth + 1) .. "]")
-			table.insert(parts, key .. "=" .. serialize(val, depth + 1))
+local lines = {}
+
+local function dump(obj, depth)
+	local indent = string.rep("  ", depth)
+	local info = indent .. obj.Name .. " [" .. obj.ClassName .. "]"
+
+	if obj:IsA("ScreenGui") then
+		info = info .. " Enabled=" .. tostring(obj.Enabled)
+	elseif obj:IsA("GuiObject") then
+		info = info .. " Visible=" .. tostring(obj.Visible)
+			.. " Active=" .. tostring(obj.Active)
+		local ok, transparency = pcall(function() return obj.BackgroundTransparency end)
+		if ok then
+			info = info .. " BgTransp=" .. tostring(transparency)
 		end
-		return "{" .. table.concat(parts, ",") .. "}"
-	elseif t == "EnumItem" then
-		return tostring(v)
-	else
-		return "<" .. t .. ":" .. tostring(v) .. ">"
+	end
+
+	table.insert(lines, info)
+
+	for _, child in ipairs(obj:GetChildren()) do
+		dump(child, depth + 1)
 	end
 end
 
-local function argsToStr(args, n)
-	local parts = {}
-	for i = 1, n do
-		parts[i] = serialize(args[i])
-	end
-	return table.concat(parts, " | ")
-end
-
-local function remotePath(remote)
-	local ok, path = pcall(function() return remote:GetFullName() end)
-	return ok and path or tostring(remote)
+for _, topLevel in ipairs(playerGui:GetChildren()) do
+	dump(topLevel, 0)
 end
 
 ----------------------------------------------------------------
-local logLines = {}
-local MAX_LINES = 500
-local totalCalls = 0
-local statusLines = { "status inicializado" }
-
-local function pushLine(line)
-	totalCalls += 1
-	table.insert(logLines, line)
-	if #logLines > MAX_LINES then
-		table.remove(logLines, 1)
-	end
-end
-
-local function pushStatus(line)
-	table.insert(statusLines, line)
-end
-
-----------------------------------------------------------------
--- UI
+-- UI de exibição + copiar
 ----------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
-gui.Name = "RemoteSpyUI"
+gui.Name = "GuiDumperUI"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.IgnoreGuiInset = true
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = game:GetService("CoreGui")
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0.5, 0, 0.6, 0)
-frame.Position = UDim2.new(0.02, 0, 0.1, 0)
+frame.Size = UDim2.new(0.6, 0, 0.7, 0)
+frame.Position = UDim2.new(0.02, 0, 0.08, 0)
 frame.BackgroundColor3 = Color3.fromRGB(10, 10, 10)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -83,42 +52,41 @@ frame.Draggable = true
 frame.Parent = gui
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0.08, 0)
+title.Size = UDim2.new(1, 0, 0.06, 0)
 title.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-title.Text = "Remote Spy — 0 calls"
+title.Text = "GUI Dump — " .. #lines .. " objetos"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.SourceSansBold
 title.TextScaled = true
 title.Parent = frame
 
-local statusBox = Instance.new("TextLabel")
-statusBox.Size = UDim2.new(1, 0, 0.12, 0)
-statusBox.Position = UDim2.new(0, 0, 0.08, 0)
-statusBox.BackgroundColor3 = Color3.fromRGB(80, 55, 0)
-statusBox.BorderSizePixel = 0
-statusBox.TextColor3 = Color3.fromRGB(255, 220, 100)
-statusBox.Font = Enum.Font.SourceSansBold
-statusBox.TextScaled = true
-statusBox.TextWrapped = true
-statusBox.Text = "iniciando..."
-statusBox.Parent = frame
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(1, 0, 0.06, 0)
+searchBox.Position = UDim2.new(0, 0, 0.06, 0)
+searchBox.PlaceholderText = "filtrar (ex: cc, lock, battlepass)"
+searchBox.Text = ""
+searchBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+searchBox.Font = Enum.Font.SourceSans
+searchBox.TextScaled = true
+searchBox.Parent = frame
 
 local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, 0, 0.72, 0)
-scroll.Position = UDim2.new(0, 0, 0.2, 0)
+scroll.Size = UDim2.new(1, 0, 0.78, 0)
+scroll.Position = UDim2.new(0, 0, 0.12, 0)
 scroll.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 scroll.BorderSizePixel = 0
 scroll.ScrollBarThickness = 10
-scroll.CanvasSize = UDim2.new(0, 0, 0, 3000)
+scroll.CanvasSize = UDim2.new(0, 0, 0, 5000)
 scroll.Parent = frame
 
 local logBox = Instance.new("TextLabel")
-logBox.Size = UDim2.new(1, -8, 0, 3000)
+logBox.Size = UDim2.new(1, -8, 0, 5000)
 logBox.Position = UDim2.new(0, 4, 0, 0)
 logBox.BackgroundTransparency = 1
 logBox.TextColor3 = Color3.fromRGB(80, 255, 140)
-logBox.Font = Enum.Font.SourceSans
-logBox.TextSize = 20
+logBox.Font = Enum.Font.Code
+logBox.TextSize = 16
 logBox.TextWrapped = true
 logBox.TextXAlignment = Enum.TextXAlignment.Left
 logBox.TextYAlignment = Enum.TextYAlignment.Top
@@ -127,30 +95,34 @@ logBox.Parent = scroll
 
 local copyBtn = Instance.new("TextButton")
 copyBtn.Size = UDim2.new(1, 0, 0.08, 0)
-copyBtn.Position = UDim2.new(0, 0, 0.92, 0)
+copyBtn.Position = UDim2.new(0, 0, 0.9, 0)
 copyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
-copyBtn.Text = "Copiar log"
+copyBtn.Text = "Copiar tudo"
 copyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 copyBtn.Font = Enum.Font.SourceSansBold
 copyBtn.TextScaled = true
 copyBtn.Parent = frame
 
-local function refreshDisplay()
-	title.Text = "Remote Spy — " .. totalCalls .. " calls"
-	statusBox.Text = (#statusLines > 0) and table.concat(statusLines, " | ") or "(status vazio)"
+local function render(filter)
 	local shown = {}
-	local total = #logLines
-	local startIdx = math.max(1, total - 60)
-	for i = startIdx, total do
-		table.insert(shown, logLines[i])
+	filter = filter and filter:lower() or ""
+	for _, line in ipairs(lines) do
+		if filter == "" or line:lower():find(filter, 1, true) then
+			table.insert(shown, line)
+		end
 	end
 	logBox.Text = table.concat(shown, "\n")
-	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 30))
-	scroll.CanvasPosition = Vector2.new(0, math.huge)
+	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 20))
 end
 
+render("")
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	render(searchBox.Text)
+end)
+
 copyBtn.MouseButton1Click:Connect(function()
-	local full = table.concat(statusLines, "\n") .. "\n----\n" .. table.concat(logLines, "\n")
+	local full = table.concat(lines, "\n")
 	if setclipboard then
 		setclipboard(full)
 		copyBtn.Text = "Copiado!"
@@ -158,147 +130,6 @@ copyBtn.MouseButton1Click:Connect(function()
 		copyBtn.Text = "setclipboard indisponível"
 	end
 	task.delay(1.2, function()
-		copyBtn.Text = "Copiar log"
+		copyBtn.Text = "Copiar tudo"
 	end)
 end)
-
-refreshDisplay()
-
-----------------------------------------------------------------
-local setupOk, setupErr = pcall(function()
-
-	local function safeWrap(fn)
-		if newcclosure then
-			return newcclosure(fn)
-		end
-		return fn
-	end
-
-	-- probes separados: RemoteEvent só tem FireServer, RemoteFunction só tem InvokeServer
-	local probeEvent = Instance.new("RemoteEvent")
-	local fireServerFn = probeEvent.FireServer
-	probeEvent:Destroy()
-
-	local probeFunc = Instance.new("RemoteFunction")
-	local invokeServerFn = probeFunc.InvokeServer
-	probeFunc:Destroy()
-
-	local hookOk = false
-
-	if hookfunction then
-		local oldFire
-		local okFire, errFire = pcall(function()
-			oldFire = hookfunction(fireServerFn, safeWrap(function(self, ...)
-				local n = select("#", ...)
-				local args = {...}
-				local ok, isRemote = pcall(function() return self:IsA("RemoteEvent") end)
-				if ok and isRemote then
-					pushLine(string.format("[C>S] %s.FireServer(%s)", remotePath(self), argsToStr(args, n)))
-					task.defer(refreshDisplay)
-				end
-				return oldFire(self, ...)
-			end))
-		end)
-
-		local oldInvoke
-		local okInvoke, errInvoke = pcall(function()
-			oldInvoke = hookfunction(invokeServerFn, safeWrap(function(self, ...)
-				local n = select("#", ...)
-				local args = {...}
-				local ok, isRemote = pcall(function() return self:IsA("RemoteFunction") end)
-				if ok and isRemote then
-					pushLine(string.format("[C>S] %s.InvokeServer(%s)", remotePath(self), argsToStr(args, n)))
-					task.defer(refreshDisplay)
-				end
-				return oldInvoke(self, ...)
-			end))
-		end)
-
-		hookOk = okFire and okInvoke
-		pushStatus(hookOk and "hookfunction OK" or ("hookfunction FALHOU: " .. tostring(errFire) .. " / " .. tostring(errInvoke)))
-	else
-		pushStatus("hookfunction não existe")
-	end
-
-	if not hookOk and hookmetamethod then
-		local oldNamecall
-		local ok, err = pcall(function()
-			oldNamecall = hookmetamethod(game, "__namecall", safeWrap(function(self, ...)
-				local okMethod, method = pcall(getnamecallmethod)
-				if okMethod and (method == "FireServer" or method == "InvokeServer") then
-					local okIs, isRemote = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
-					if okIs and isRemote then
-						local n = select("#", ...)
-						local args = {...}
-						pushLine(string.format("[C>S] %s.%s(%s)", remotePath(self), method, argsToStr(args, n)))
-						task.defer(refreshDisplay)
-					end
-				end
-				return oldNamecall(self, ...)
-			end))
-		end)
-		if ok then
-			hookOk = true
-			pushStatus("__namecall OK (fallback)")
-		else
-			pushStatus("__namecall FALHOU: " .. tostring(err))
-		end
-	end
-
-	if not hookOk then
-		pushStatus("NENHUM HOOK DE SAÍDA FUNCIONOU")
-	end
-
-	local hookedRemotes = {}
-
-	local function hookRemote(remote)
-		if hookedRemotes[remote] then return end
-		hookedRemotes[remote] = true
-
-		if remote:IsA("RemoteEvent") then
-			remote.OnClientEvent:Connect(function(...)
-				local n = select("#", ...)
-				local args = {...}
-				pushLine(string.format("[S>C] %s.OnClientEvent(%s)", remotePath(remote), argsToStr(args, n)))
-				task.defer(refreshDisplay)
-			end)
-		elseif remote:IsA("RemoteFunction") then
-			local old = remote.OnClientInvoke
-			remote.OnClientInvoke = function(...)
-				local n = select("#", ...)
-				local args = {...}
-				pushLine(string.format("[S>C] %s.OnClientInvoke(%s)", remotePath(remote), argsToStr(args, n)))
-				task.defer(refreshDisplay)
-				if old then return old(...) end
-			end
-		end
-	end
-
-	local function scanExisting(root)
-		local count = 0
-		for _, d in ipairs(root:GetDescendants()) do
-			if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-				hookRemote(d)
-				count += 1
-			end
-		end
-		return count
-	end
-
-	local found = scanExisting(game:GetService("ReplicatedStorage"))
-	pushStatus(found .. " remotes hookados (entrada)")
-
-	game:GetService("ReplicatedStorage").DescendantAdded:Connect(function(d)
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-			hookRemote(d)
-		end
-	end)
-
-end)
-
-if not setupOk then
-	pushStatus("ERRO FATAL NO SETUP: " .. tostring(setupErr))
-	title.Text = "Remote Spy — ERRO (ver status)"
-end
-
-refreshDisplay()
