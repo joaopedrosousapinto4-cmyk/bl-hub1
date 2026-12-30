@@ -1,4 +1,4 @@
--- GUI Dumper (acha o painel CC e seu estado real)
+-- GUI Dumper v2 (sem renderizar tudo de uma vez, copia só o filtrado)
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -15,10 +15,6 @@ local function dump(obj, depth)
 	elseif obj:IsA("GuiObject") then
 		info = info .. " Visible=" .. tostring(obj.Visible)
 			.. " Active=" .. tostring(obj.Active)
-		local ok, transparency = pcall(function() return obj.BackgroundTransparency end)
-		if ok then
-			info = info .. " BgTransp=" .. tostring(transparency)
-		end
 	end
 
 	table.insert(lines, info)
@@ -32,8 +28,6 @@ for _, topLevel in ipairs(playerGui:GetChildren()) do
 	dump(topLevel, 0)
 end
 
-----------------------------------------------------------------
--- UI de exibição + copiar
 ----------------------------------------------------------------
 local gui = Instance.new("ScreenGui")
 gui.Name = "GuiDumperUI"
@@ -54,7 +48,7 @@ frame.Parent = gui
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0.06, 0)
 title.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-title.Text = "GUI Dump — " .. #lines .. " objetos"
+title.Text = "GUI Dump — " .. #lines .. " objetos (digite um filtro)"
 title.TextColor3 = Color3.fromRGB(255, 255, 255)
 title.Font = Enum.Font.SourceSansBold
 title.TextScaled = true
@@ -63,7 +57,7 @@ title.Parent = frame
 local searchBox = Instance.new("TextBox")
 searchBox.Size = UDim2.new(1, 0, 0.06, 0)
 searchBox.Position = UDim2.new(0, 0, 0.06, 0)
-searchBox.PlaceholderText = "filtrar (ex: cc, lock, battlepass)"
+searchBox.PlaceholderText = "filtrar (ex: cc, lock, battlepass) — obrigatório"
 searchBox.Text = ""
 searchBox.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
 searchBox.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -71,17 +65,27 @@ searchBox.Font = Enum.Font.SourceSans
 searchBox.TextScaled = true
 searchBox.Parent = frame
 
+local matchLabel = Instance.new("TextLabel")
+matchLabel.Size = UDim2.new(1, 0, 0.05, 0)
+matchLabel.Position = UDim2.new(0, 0, 0.12, 0)
+matchLabel.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+matchLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+matchLabel.Font = Enum.Font.SourceSans
+matchLabel.TextScaled = true
+matchLabel.Text = "digite ao menos 2 letras pra filtrar"
+matchLabel.Parent = frame
+
 local scroll = Instance.new("ScrollingFrame")
-scroll.Size = UDim2.new(1, 0, 0.78, 0)
-scroll.Position = UDim2.new(0, 0, 0.12, 0)
+scroll.Size = UDim2.new(1, 0, 0.65, 0)
+scroll.Position = UDim2.new(0, 0, 0.17, 0)
 scroll.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
 scroll.BorderSizePixel = 0
 scroll.ScrollBarThickness = 10
-scroll.CanvasSize = UDim2.new(0, 0, 0, 5000)
+scroll.CanvasSize = UDim2.new(0, 0, 0, 1000)
 scroll.Parent = frame
 
 local logBox = Instance.new("TextLabel")
-logBox.Size = UDim2.new(1, -8, 0, 5000)
+logBox.Size = UDim2.new(1, -8, 0, 1000)
 logBox.Position = UDim2.new(0, 4, 0, 0)
 logBox.BackgroundTransparency = 1
 logBox.TextColor3 = Color3.fromRGB(80, 255, 140)
@@ -95,41 +99,76 @@ logBox.Parent = scroll
 
 local copyBtn = Instance.new("TextButton")
 copyBtn.Size = UDim2.new(1, 0, 0.08, 0)
-copyBtn.Position = UDim2.new(0, 0, 0.9, 0)
+copyBtn.Position = UDim2.new(0, 0, 0.84, 0)
 copyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
-copyBtn.Text = "Copiar tudo"
+copyBtn.Text = "Copiar filtrado"
 copyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 copyBtn.Font = Enum.Font.SourceSansBold
 copyBtn.TextScaled = true
 copyBtn.Parent = frame
 
+local MAX_SHOWN = 300
+local currentShown = {}
+
 local function render(filter)
-	local shown = {}
-	filter = filter and filter:lower() or ""
+	filter = (filter or ""):lower()
+	currentShown = {}
+
+	if #filter < 2 then
+		matchLabel.Text = "digite ao menos 2 letras pra filtrar"
+		logBox.Text = ""
+		scroll.CanvasSize = UDim2.new(0, 0, 0, 10)
+		return
+	end
+
+	local matchCount = 0
 	for _, line in ipairs(lines) do
-		if filter == "" or line:lower():find(filter, 1, true) then
-			table.insert(shown, line)
+		if line:lower():find(filter, 1, true) then
+			matchCount += 1
+			if #currentShown < MAX_SHOWN then
+				table.insert(currentShown, line)
+			end
 		end
 	end
-	logBox.Text = table.concat(shown, "\n")
-	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #shown * 20))
-end
 
-render("")
+	matchLabel.Text = matchCount .. " resultados" .. (matchCount > MAX_SHOWN and (" (mostrando " .. MAX_SHOWN .. ")") or "")
+	logBox.Text = table.concat(currentShown, "\n")
+	scroll.CanvasSize = UDim2.new(0, 0, 0, math.max(400, #currentShown * 20))
+end
 
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 	render(searchBox.Text)
 end)
 
-copyBtn.MouseButton1Click:Connect(function()
-	local full = table.concat(lines, "\n")
+local function tryClipboard(text)
 	if setclipboard then
-		setclipboard(full)
-		copyBtn.Text = "Copiado!"
-	else
-		copyBtn.Text = "setclipboard indisponível"
+		local ok = pcall(setclipboard, text)
+		if ok then return true end
 	end
-	task.delay(1.2, function()
-		copyBtn.Text = "Copiar tudo"
+	if toclipboard then
+		local ok = pcall(toclipboard, text)
+		if ok then return true end
+	end
+	if Clipboard and Clipboard.set then
+		local ok = pcall(Clipboard.set, text)
+		if ok then return true end
+	end
+	return false
+end
+
+copyBtn.MouseButton1Click:Connect(function()
+	if #currentShown == 0 then
+		copyBtn.Text = "Nada filtrado pra copiar"
+		task.delay(1.5, function() copyBtn.Text = "Copiar filtrado" end)
+		return
+	end
+	local full = table.concat(currentShown, "\n")
+	if tryClipboard(full) then
+		copyBtn.Text = "Copiado! (" .. #currentShown .. " linhas)"
+	else
+		copyBtn.Text = "clipboard indisponível neste executor"
+	end
+	task.delay(1.8, function()
+		copyBtn.Text = "Copiar filtrado"
 	end)
 end)
