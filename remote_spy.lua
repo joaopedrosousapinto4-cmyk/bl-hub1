@@ -1,39 +1,40 @@
--- Diagnóstico CCPanelService (executor). Não altera nada no servidor.
+-- CCPanel diagnóstico (mobile, leve). Só escuta eventos, não altera nada.
 local RS = game:GetService("ReplicatedStorage")
 
-local svc = RS:WaitForChild("Packages"):WaitForChild("Knit")
-	:WaitForChild("Services"):WaitForChild("CCPanelService")
-local RE = svc:WaitForChild("RE")
-local RF = svc:WaitForChild("RF")
+local ok, svc = pcall(function()
+	return RS:WaitForChild("Packages", 10)
+		:WaitForChild("Knit", 10)
+		:WaitForChild("Services", 10)
+		:WaitForChild("CCPanelService", 10)
+end)
 
-local function log(tag, ...)
+if not ok or not svc then
+	warn("[CCDBG] CCPanelService não encontrado. Erro: " .. tostring(svc))
+	return
+end
+
+local RE = svc:FindFirstChild("RE")
+if not RE then
+	warn("[CCDBG] pasta RE não encontrada")
+	return
+end
+
+local function fmt(...)
 	local args = table.pack(...)
 	local parts = {}
 	for i = 1, args.n do
-		parts[i] = tostring(args[i])
+		local v = args[i]
+		parts[i] = type(v) == "table" and "{table}" or tostring(v)
 	end
-	print(string.format("[CCDBG] %s | %s", tag, table.concat(parts, ", ")))
+	return table.concat(parts, ", ")
 end
 
--- Eventos vindos do servidor
 for _, ev in ipairs(RE:GetChildren()) do
 	if ev:IsA("RemoteEvent") then
 		ev.OnClientEvent:Connect(function(...)
-			log("S>C " .. ev.Name, ...)
+			print("[CCDBG] S>C " .. ev.Name .. " | " .. fmt(...))
 		end)
 	end
 end
 
--- Chamadas do cliente para o servidor (RemoteFunction)
-local old
-old = hookmetamethod(game, "__namecall", function(self, ...)
-	local method = getnamecallmethod()
-	if (method == "InvokeServer" or method == "FireServer")
-		and typeof(self) == "Instance"
-		and self:IsDescendantOf(svc) then
-		log("C>S " .. self.Name, ...)
-	end
-	return old(self, ...)
-end)
-
-print("[CCDBG] ativo. Abra o painel CC no jogo e observe o output.")
+print("[CCDBG] ativo. Abra o painel CC e copie o output.")
