@@ -1,242 +1,195 @@
--- v9: tudo num pcall raiz, notifica qualquer erro
+-- v13: leve pra mobile. log arrastável, minimizável, fechável e reabrível
 
+local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
 local function notify(msg)
 	pcall(function()
-		StarterGui:SetCore("SendNotification", {Title="Spy", Text=msg, Duration=8})
+		StarterGui:SetCore("SendNotification", {Title = "CC", Text = msg, Duration = 4})
 	end)
 end
 
-local ok, err = pcall(function()
-	local Players = game:GetService("Players")
-	local player = Players.LocalPlayer
-	local playerGui = player:WaitForChild("PlayerGui")
+local function isCC(name)
+	return string.find(name, "%f[%w]CC%f[%W]") ~= nil or string.find(name, "CCPanel", 1, true) ~= nil
+end
 
-	-- Libera CCPanel
-	local function unlockCC()
-		local sg = playerGui:FindFirstChild("CCPanel")
-		if not sg or not sg:IsA("ScreenGui") then return end
-		sg.Enabled = true
-		for _, c in ipairs(sg:GetDescendants()) do
-			if c:IsA("GuiObject") and c.Name == "CCPanel" then
-				c.Visible = true
-				c.Active = true
-			end
-		end
+-- pai da UI: CoreGui se o executor deixar, senão PlayerGui
+local function getParent()
+	local ok, core = pcall(function() return game:GetService("CoreGui") end)
+	if ok and core then
+		local test = Instance.new("ScreenGui")
+		local okParent = pcall(function() test.Parent = core end)
+		test:Destroy()
+		if okParent then return core end
 	end
-	unlockCC()
-	task.spawn(function() while task.wait(1) do unlockCC() end end)
+	return playerGui
+end
 
-	-- Serializador
-	local function serialize(v, depth)
-		depth = depth or 0
-		if depth > 4 then return "..." end
-		local t = typeof(v)
-		if t == "string" then return string.format("%q", v)
-		elseif t == "number" or t == "boolean" then return tostring(v)
-		elseif t == "nil" then return "nil"
-		elseif t == "Instance" then
-			local okp, full = pcall(function() return v:GetFullName() end)
-			return "<Inst:" .. (okp and full or tostring(v)) .. ">"
-		elseif t == "table" then
-			local parts = {}
-			for k, val in pairs(v) do
-				local key = (typeof(k)=="number") and ("["..k.."]") or ("["..serialize(k,depth+1).."]")
-				table.insert(parts, key.."="..serialize(val,depth+1))
-			end
-			return "{"..table.concat(parts,",").."}"
-		else
-			return "<"..t..":"..tostring(v)..">"
-		end
-	end
-	local function argsToStr(args, n)
-		local p = {}
-		for i=1,n do p[i]=serialize(args[i]) end
-		return table.concat(p," | ")
-	end
-	local function remotePath(r)
-		local okp, path = pcall(function() return r:GetFullName() end)
-		return okp and path or tostring(r)
-	end
+-- UI
+local gui = Instance.new("ScreenGui")
+gui.Name = "CCLog_v13"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 999999
+gui.Parent = getParent()
 
-	local logLines = {}
-	local total = 0
-	local function pushLine(line)
-		total += 1
-		table.insert(logLines, line)
-		if #logLines > 300 then table.remove(logLines, 1) end
-	end
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 260, 0, 190)
+frame.Position = UDim2.new(0, 10, 0.4, 0)
+frame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
 
-	-- UI
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "RemoteSpyUI_v9"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 999999
-	gui.IgnoreGuiInset = true
-	gui.Parent = game:GetService("CoreGui")
+local header = Instance.new("TextLabel")
+header.Size = UDim2.new(1, 0, 0, 26)
+header.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+header.BorderSizePixel = 0
+header.Text = "CC log"
+header.TextColor3 = Color3.new(1, 1, 1)
+header.TextSize = 14
+header.Parent = frame
 
-	local frame = Instance.new("Frame")
-	frame.Size = UDim2.new(0.5,0,0.5,0)
-	frame.Position = UDim2.new(0.02,0,0.45,0)
-	frame.BackgroundColor3 = Color3.fromRGB(10,10,10)
-	frame.Active = true
-	frame.Draggable = true
-	frame.Parent = gui
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 26, 0, 26)
+closeBtn.Position = UDim2.new(1, -26, 0, 0)
+closeBtn.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
+closeBtn.BorderSizePixel = 0
+closeBtn.Text = "X"
+closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.TextSize = 14
+closeBtn.Parent = frame
 
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1,0,0.1,0)
-	title.BackgroundColor3 = Color3.fromRGB(45,45,45)
-	title.Text = "Spy v9 — 0 calls"
-	title.TextColor3 = Color3.new(1,1,1)
-	title.TextScaled = true
-	title.Parent = frame
+local minBtn = Instance.new("TextButton")
+minBtn.Size = UDim2.new(0, 26, 0, 26)
+minBtn.Position = UDim2.new(1, -52, 0, 0)
+minBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+minBtn.BorderSizePixel = 0
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.new(1, 1, 1)
+minBtn.TextSize = 14
+minBtn.Parent = frame
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Size = UDim2.new(1,0,0.7,0)
-	scroll.Position = UDim2.new(0,0,0.1,0)
-	scroll.BackgroundColor3 = Color3.new(0,0,0)
-	scroll.ScrollBarThickness = 10
-	scroll.CanvasSize = UDim2.new(0,0,0,3000)
-	scroll.Parent = frame
+local body = Instance.new("Frame")
+body.Size = UDim2.new(1, 0, 1, -26)
+body.Position = UDim2.new(0, 0, 0, 26)
+body.BackgroundTransparency = 1
+body.Parent = frame
 
-	local logBox = Instance.new("TextLabel")
-	logBox.Size = UDim2.new(1,-8,0,3000)
-	logBox.Position = UDim2.new(0,4,0,0)
-	logBox.BackgroundTransparency = 1
-	logBox.TextColor3 = Color3.fromRGB(80,255,140)
-	logBox.TextSize = 18
-	logBox.TextWrapped = true
-	logBox.TextXAlignment = Enum.TextXAlignment.Left
-	logBox.TextYAlignment = Enum.TextYAlignment.Top
-	logBox.Parent = scroll
+local logLabel = Instance.new("TextLabel")
+logLabel.Size = UDim2.new(1, -8, 1, -44)
+logLabel.Position = UDim2.new(0, 4, 0, 4)
+logLabel.BackgroundTransparency = 1
+logLabel.TextColor3 = Color3.fromRGB(80, 255, 140)
+logLabel.TextSize = 12
+logLabel.TextWrapped = true
+logLabel.TextXAlignment = Enum.TextXAlignment.Left
+logLabel.TextYAlignment = Enum.TextYAlignment.Top
+logLabel.Text = "aguardando..."
+logLabel.Parent = body
 
-	local copyBtn = Instance.new("TextButton")
-	copyBtn.Size = UDim2.new(1,0,0.1,0)
-	copyBtn.Position = UDim2.new(0,0,0.9,0)
-	copyBtn.BackgroundColor3 = Color3.fromRGB(0,120,215)
-	copyBtn.Text = "Copiar log"
-	copyBtn.TextColor3 = Color3.new(1,1,1)
-	copyBtn.TextScaled = true
-	copyBtn.Parent = frame
+local copyBtn = Instance.new("TextButton")
+copyBtn.Size = UDim2.new(1, -8, 0, 30)
+copyBtn.Position = UDim2.new(0, 4, 1, -34)
+copyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+copyBtn.BorderSizePixel = 0
+copyBtn.TextColor3 = Color3.new(1, 1, 1)
+copyBtn.TextSize = 14
+copyBtn.Text = "Copiar log"
+copyBtn.Parent = body
 
-	local function refresh()
-		title.Text = "Spy v9 — " .. total .. " calls"
-		local shown = {}
-		local s = math.max(1, #logLines - 60)
-		for i=s,#logLines do table.insert(shown, logLines[i]) end
-		logBox.Text = table.concat(shown, "\n")
-		scroll.CanvasSize = UDim2.new(0,0,0, math.max(400, #shown*28))
-		scroll.CanvasPosition = Vector2.new(0, math.huge)
-	end
-	refresh()
+-- botão pra reabrir depois de fechar
+local reopenBtn = Instance.new("TextButton")
+reopenBtn.Size = UDim2.new(0, 50, 0, 30)
+reopenBtn.Position = UDim2.new(0, 10, 0.4, 0)
+reopenBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+reopenBtn.BorderSizePixel = 0
+reopenBtn.TextColor3 = Color3.new(1, 1, 1)
+reopenBtn.TextSize = 14
+reopenBtn.Text = "CC"
+reopenBtn.Visible = false
+reopenBtn.Parent = gui
 
-	copyBtn.MouseButton1Click:Connect(function()
-		local full = table.concat(logLines, "\n")
-		local copied = false
-		if setclipboard then copied = pcall(setclipboard, full) end
-		if not copied and toclipboard then copied = pcall(toclipboard, full) end
-		copyBtn.Text = copied and "Copiado!" or "falhou"
-		task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
-	end)
+-- estado
+local found = setmetatable({}, {__mode = "k"})
+local lines = {}
+local count = 0
+local alive = true
 
-	notify("GUI do spy criada")
+local function addLine(line)
+	table.insert(lines, line)
+	if #lines > 100 then table.remove(lines, 1) end
+	logLabel.Text = table.concat(lines, "\n")
+end
 
-	-- Hooks
-	local function wrap(fn) if newcclosure then return newcclosure(fn) end return fn end
-
-	local probeEvent = Instance.new("RemoteEvent")
-	local fireFn = probeEvent.FireServer
-	probeEvent:Destroy()
-	local probeFunc = Instance.new("RemoteFunction")
-	local invokeFn = probeFunc.InvokeServer
-	probeFunc:Destroy()
-
-	if hookfunction then
-		pcall(function()
-			local old = hookfunction(fireFn, wrap(function(self, ...)
-				local n = select("#", ...)
-				local a = {...}
-				local okp = pcall(function() return self:IsA("RemoteEvent") end)
-				if okp then
-					pushLine("[C>S][fn] "..remotePath(self)..".FireServer("..argsToStr(a,n)..")")
-					task.defer(refresh)
-				end
-				return old(self, ...)
-			end))
-		end)
-		pcall(function()
-			local old = hookfunction(invokeFn, wrap(function(self, ...)
-				local n = select("#", ...)
-				local a = {...}
-				local okp = pcall(function() return self:IsA("RemoteFunction") end)
-				if okp then
-					pushLine("[C>S][fn] "..remotePath(self)..".InvokeServer("..argsToStr(a,n)..")")
-					task.defer(refresh)
-				end
-				return old(self, ...)
-			end))
-		end)
-		notify("hookfunction aplicado")
-	end
-
-	if hookmetamethod then
-		local okHook, errHook = pcall(function()
-			local old = hookmetamethod(game, "__namecall", wrap(function(self, ...)
-				local okm, method = pcall(getnamecallmethod)
-				if okm and (method=="FireServer" or method=="InvokeServer") then
-					local okp = pcall(function() return self:IsA("RemoteEvent") or self:IsA("RemoteFunction") end)
-					if okp then
-						local n = select("#", ...)
-						local a = {...}
-						pushLine("[C>S][nc] "..remotePath(self).."."..method.."("..argsToStr(a,n)..")")
-						task.defer(refresh)
-					end
-				end
-				return old(self, ...)
-			end))
-		end)
-		notify(okHook and "__namecall aplicado" or ("__namecall falhou: "..tostring(errHook)))
-	end
-
-	-- Entrada
-	local hooked = {}
-	local function hookRemote(r)
-		if hooked[r] then return end
-		hooked[r] = true
-		if r:IsA("RemoteEvent") then
-			r.OnClientEvent:Connect(function(...)
-				local n = select("#", ...)
-				local a = {...}
-				pushLine("[S>C] "..remotePath(r)..".OnClientEvent("..argsToStr(a,n)..")")
-				task.defer(refresh)
-			end)
-		elseif r:IsA("RemoteFunction") then
-			pcall(function()
-				r.OnClientInvoke = function(...)
-					local n = select("#", ...)
-					local a = {...}
-					pushLine("[S>C] "..remotePath(r)..".OnClientInvoke("..argsToStr(a,n)..")")
-					task.defer(refresh)
-					return nil
-				end
-			end)
-		end
-	end
-
-	local rs = game:GetService("ReplicatedStorage")
-	local cnt = 0
-	for _, d in ipairs(rs:GetDescendants()) do
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then
-			hookRemote(d)
-			cnt += 1
-		end
-	end
-	rs.DescendantAdded:Connect(function(d)
-		if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") then hookRemote(d) end
-	end)
-	notify(cnt .. " remotes hookados")
+-- controles
+local minimized = false
+minBtn.MouseButton1Click:Connect(function()
+	minimized = not minimized
+	body.Visible = not minimized
+	frame.Size = minimized and UDim2.new(0, 260, 0, 26) or UDim2.new(0, 260, 0, 190)
+	minBtn.Text = minimized and "+" or "-"
 end)
 
-if not ok then
-	notify("ERRO FATAL: " .. tostring(err))
+closeBtn.MouseButton1Click:Connect(function()
+	frame.Visible = false
+	reopenBtn.Visible = true
+end)
+
+reopenBtn.MouseButton1Click:Connect(function()
+	frame.Visible = true
+	reopenBtn.Visible = false
+end)
+
+copyBtn.MouseButton1Click:Connect(function()
+	local full = table.concat(lines, "\n")
+	local copied = false
+	if setclipboard then copied = pcall(setclipboard, full) end
+	if not copied and toclipboard then copied = pcall(toclipboard, full) end
+	copyBtn.Text = copied and "Copiado!" or "falhou"
+	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
+end)
+
+-- liberação
+local function watch(obj, prop, fix)
+	local conn
+	conn = obj:GetPropertyChangedSignal(prop):Connect(function()
+		if not alive then conn:Disconnect() return end
+		if obj.Parent and not obj[prop] then
+			obj[prop] = fix
+		end
+	end)
 end
+
+local function track(d)
+	if not alive then return end
+	if not isCC(d.Name) then return end
+	if found[d] then return end
+	found[d] = true
+	count += 1
+
+	local path = d:GetFullName()
+	if d:IsA("ScreenGui") then
+		d.Enabled = true
+		watch(d, "Enabled", true)
+		addLine("[" .. count .. "] ScreenGui " .. path)
+	elseif d:IsA("GuiObject") then
+		d.Visible = true
+		d.Active = true
+		watch(d, "Visible", true)
+		addLine("[" .. count .. "] " .. d.ClassName .. " " .. path)
+	else
+		addLine("[" .. count .. "] " .. d.ClassName .. " " .. path)
+	end
+end
+
+for _, d in ipairs(playerGui:GetDescendants()) do
+	track(d)
+end
+local conn = playerGui.DescendantAdded:Connect(track)
+
+if count == 0 then addLine("nenhum objeto com 'cc' no nome") end
+notify("CC: " .. count .. " objetos liberados")
