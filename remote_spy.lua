@@ -1,4 +1,4 @@
--- v14: diagnóstico leve do CCPanel. loga propriedades e força o frame a aparecer
+-- v15: libera só o ScreenGui e o Frame CCPanel. sem mexer nos filhos. leve pra mobile
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -22,9 +22,9 @@ local function getParent()
 	return playerGui
 end
 
--- UI de log
+-- log mínimo com copiar
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v14"
+gui.Name = "CCDiag_v15"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -63,6 +63,7 @@ copyBtn.Parent = frame
 local lines = {}
 local function addLine(s)
 	table.insert(lines, s)
+	if #lines > 60 then table.remove(lines, 1) end
 	logLabel.Text = table.concat(lines, "\n")
 end
 
@@ -75,55 +76,50 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
--- acha o CCPanel
-local panel = playerGui:FindFirstChild("CCPanel")
-if not panel then
-	addLine("CCPanel não encontrado")
+-- estado do painel
+local function state(sg, panel)
+	local sc = panel and panel:FindFirstChildOfClass("UIScale")
+	return string.format("Enabled=%s | Visible=%s | Scale=%s | AbsSize=%d,%d",
+		tostring(sg.Enabled),
+		panel and tostring(panel.Visible) or "sem frame",
+		sc and tostring(sc.Scale) or "sem UIScale",
+		panel and panel.AbsoluteSize.X or 0,
+		panel and panel.AbsoluteSize.Y or 0)
+end
+
+local sg = playerGui:FindFirstChild("CCPanel")
+if not sg or not sg:IsA("ScreenGui") then
+	addLine("ScreenGui CCPanel não encontrado")
 	notify("CCPanel não encontrado")
 	return
 end
 
--- despeja propriedades de visibilidade
-local function dump(obj)
-	local p = {obj.ClassName, obj:GetFullName():match("[^%.]+$") or obj.Name}
-	if obj:IsA("ScreenGui") then
-		table.insert(p, "Enabled=" .. tostring(obj.Enabled))
-	end
-	if obj:IsA("GuiObject") then
-		table.insert(p, "Visible=" .. tostring(obj.Visible))
-		table.insert(p, "Size=" .. tostring(obj.Size))
-		table.insert(p, "Pos=" .. tostring(obj.Position))
-		table.insert(p, "AbsSize=" .. tostring(obj.AbsoluteSize))
-		table.insert(p, "BgT=" .. tostring(obj.BackgroundTransparency))
-		table.insert(p, "ZIndex=" .. tostring(obj.ZIndex))
-	end
-	addLine(table.concat(p, " | "))
-end
+local panel = sg:FindFirstChild("CCPanel")
+if panel and not panel:IsA("GuiObject") then panel = nil end
 
-addLine("-- antes")
-dump(panel)
-for _, d in ipairs(panel:GetDescendants()) do dump(d) end
+addLine("antes: " .. state(sg, panel))
 
--- força o que estiver escondido
-panel.Enabled = true
-for _, d in ipairs(panel:GetDescendants()) do
-	if d:IsA("GuiObject") then
-		d.Visible = true
-		d.Active = true
-		if d.BackgroundTransparency >= 1 and d:IsA("Frame") then
-			d.BackgroundTransparency = 0
-		end
-		if d.Size.X.Scale == 0 and d.Size.X.Offset == 0 then
-			d.Size = UDim2.new(0, 300, 0, 200)
-		end
-		if d.Parent == panel or d.Parent:IsA("ScreenGui") then
-			d.AnchorPoint = Vector2.new(0.5, 0.5)
-			d.Position = UDim2.new(0.5, 0, 0.5, 0)
-		end
-		d.ZIndex = math.max(d.ZIndex, 10)
+local function force()
+	sg.Enabled = true
+	if panel then
+		panel.Visible = true
+		local sc = panel:FindFirstChildOfClass("UIScale")
+		if sc and sc.Scale < 0.5 then sc.Scale = 1 end
 	end
 end
+force()
 
-addLine("-- depois")
-dump(panel)
-notify("CCPanel forçado. veja o log")
+-- reabre se o jogo esconder de novo, sem loop
+sg:GetPropertyChangedSignal("Enabled"):Connect(function()
+	if not sg.Enabled then sg.Enabled = true end
+end)
+if panel then
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible then panel.Visible = true end
+	end)
+end
+
+task.defer(function()
+	addLine("depois: " .. state(sg, panel))
+	notify("CCPanel liberado")
+end)
