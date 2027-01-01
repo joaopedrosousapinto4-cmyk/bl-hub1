@@ -5,7 +5,7 @@ local Players = game:GetService("Players")
 local lp = Players.LocalPlayer
 local pg = lp:WaitForChild("PlayerGui")
 
--- ===== UI (criada primeiro) =====
+-- ===== UI =====
 local ui = Instance.new("ScreenGui")
 ui.Name = "CC_Tools"
 ui.ResetOnSpawn = false
@@ -47,7 +47,6 @@ box.TextXAlignment = Enum.TextXAlignment.Left
 box.TextYAlignment = Enum.TextYAlignment.Top
 box.MultiLine = true
 box.ClearTextOnFocus = false
-box.TextEditable = false
 box.TextWrapped = true
 box.Text = "capturador iniciando...\n"
 box.Parent = win
@@ -107,10 +106,38 @@ btnCopy.MouseButton1Click:Connect(function()
 end)
 
 -- ===== trocar painel =====
-local function findFrame(name)
+local function findAll(name)
+    local out = {}
     for _, d in ipairs(pg:GetDescendants()) do
         if d.Name == name and d:IsA("GuiObject") then
-            return d
+            table.insert(out, d)
+        end
+    end
+    return out
+end
+
+-- BG certo = o que contém botão com Freecam ou Troll
+local function hasAction(frame)
+    for _, d in ipairs(frame:GetDescendants()) do
+        if (d:IsA("TextButton") or d:IsA("TextLabel")) then
+            local t = string.lower(d.Text or "")
+            if t:find("freecam") or t:find("troll") then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function findPublic()
+    local list = findAll("CCPanel")
+    return list[1]
+end
+
+local function findFull()
+    for _, f in ipairs(findAll("BG")) do
+        if hasAction(f) then
+            return f
         end
     end
     return nil
@@ -131,8 +158,9 @@ end
 local current = "CCPanel"
 
 local function showPanel(which)
-    local pub = findFrame("CCPanel")
-    local full = findFrame("BG")
+    local pub = findPublic()
+    local full = findFull()
+
     if pub then
         forceAncestors(pub)
         pub.Visible = (which == "CCPanel")
@@ -141,7 +169,11 @@ local function showPanel(which)
         forceAncestors(full)
         full.Visible = (which == "BG")
     end
-    log("painel: " .. which .. " | CCPanel=" .. tostring(pub ~= nil) .. " BG=" .. tostring(full ~= nil))
+
+    log("painel: " .. which
+        .. " | CCPanel=" .. tostring(pub ~= nil)
+        .. " BG=" .. tostring(full ~= nil)
+        .. (full and (" | " .. full:GetFullName()) or ""))
 end
 
 btnSwitch.MouseButton1Click:Connect(function()
