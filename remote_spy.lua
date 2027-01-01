@@ -1,4 +1,4 @@
--- v18: libera o frame BG (menu com Freecam, Troll e dropdowns) e loga o estado
+-- v19: lista os Hitbox do BG com o frame pai e o tamanho, pra ver quais são clicáveis
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,7 +23,7 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v18"
+gui.Name = "CCDiag_v19"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -76,34 +76,21 @@ copyBtn.MouseButton1Click:Connect(function()
 end)
 
 local sg = playerGui:FindFirstChild("CCPanel")
-if not sg or not sg:IsA("ScreenGui") then
-	addLine("ScreenGui CCPanel não encontrado")
+local bg = sg and sg:FindFirstChild("BG")
+if not bg then
+	addLine("BG não encontrado")
 	return
 end
 
-local bg = sg:FindFirstChild("BG")
-if not bg or not bg:IsA("GuiObject") then
-	addLine("Frame BG não encontrado")
-	return
-end
-
-sg.Enabled = true
-addLine("antes BG: Visible=" .. tostring(bg.Visible))
-bg.Visible = true
-
--- garante que o BG não seja escondido de novo
-bg:GetPropertyChangedSignal("Visible"):Connect(function()
-	if not bg.Visible then bg.Visible = true end
-end)
-
--- botões que ficam dentro do BG
 local count = 0
 for _, d in ipairs(bg:GetDescendants()) do
-	if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Name ~= "Hitbox" then
+	if d.Name == "Hitbox" and d:IsA("GuiButton") then
 		count += 1
-		addLine(d.Name .. " Vis=" .. tostring(d.Visible) .. " Z=" .. d.ZIndex)
+		local parentName = d.Parent and d.Parent.Name or "?"
+		local visibleChain = d.Visible and d.Parent.Visible
+		addLine(parentName .. " Vis=" .. tostring(visibleChain) .. " Abs=" .. d.AbsoluteSize.X .. "," .. d.AbsoluteSize.Y)
 	end
 end
 
-addLine("depois BG: Visible=" .. tostring(bg.Visible) .. " | botões=" .. count)
-notify("BG liberado: " .. count .. " botões")
+addLine("hitboxes: " .. count)
+notify("CC: " .. count .. " hitboxes no BG")
