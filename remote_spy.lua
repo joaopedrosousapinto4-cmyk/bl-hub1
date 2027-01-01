@@ -1,4 +1,4 @@
--- v23: alterna entre Público e Completo, liga Enabled e Visible, loga o estado
+-- v24: alterna os dois frames dentro do CCPanel (público = frame CCPanel, completo = frame BG)
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,7 +23,7 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v23"
+gui.Name = "CCDiag_v24"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -83,68 +83,38 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
-local fullSg = playerGui:FindFirstChild("CCPanel")
-local pubSg
-for _, sg in ipairs(playerGui:GetChildren()) do
-	if sg:IsA("ScreenGui") and sg ~= fullSg then
-		for _, d in ipairs(sg:GetDescendants()) do
-			if d:IsA("TextLabel") and string.find(d.Text, "Público") then
-				pubSg = sg
-				break
-			end
-		end
-	end
-	if pubSg then break end
+local sg = playerGui:FindFirstChild("CCPanel")
+if not sg or not sg:IsA("ScreenGui") then
+	addLine("ScreenGui CCPanel não encontrado")
+	return
 end
 
--- o frame de cada painel: o filho de mesmo nome do ScreenGui, ou o primeiro GuiObject grande
-local function panelFrame(sg, preferred)
-	if not sg then return nil end
-	local f = preferred and sg:FindFirstChild(preferred)
-	if f and f:IsA("GuiObject") then return f end
-	for _, d in ipairs(sg:GetChildren()) do
-		if d:IsA("Frame") and d.Size.X.Scale > 0.3 then return d end
-	end
-	return nil
-end
+local pubFrame = sg:FindFirstChild("CCPanel")
+local fullFrame = sg:FindFirstChild("BG")
 
-local fullFrame = panelFrame(fullSg, "CCPanel")
-local pubFrame = panelFrame(pubSg, nil)
-
-local function state(label, sg, f)
-	if not sg then return label .. ": não achou" end
-	return label .. ": Enabled=" .. tostring(sg.Enabled)
-		.. " Visible=" .. (f and tostring(f.Visible) or "sem frame")
-		.. " Abs=" .. (f and (f.AbsoluteSize.X .. "," .. f.AbsoluteSize.Y) or "-")
+local function state(label, f)
+	if not f then return label .. ": não achou" end
+	return label .. ": Visible=" .. tostring(f.Visible) .. " Abs=" .. f.AbsoluteSize.X .. "," .. f.AbsoluteSize.Y
 end
 
 local function show(which)
-	local sgOn, fOn, sgOff, fOff
-	if which == "full" then
-		sgOn, fOn, sgOff, fOff = fullSg, fullFrame, pubSg, pubFrame
-	else
-		sgOn, fOn, sgOff, fOff = pubSg, pubFrame, fullSg, fullFrame
-	end
-	if sgOff then sgOff.Enabled = false end
-	if fOff then fOff.Visible = false end
-	if sgOn then
-		sgOn.Enabled = true
-		sgOn.DisplayOrder = 1000
-	end
-	if fOn then fOn.Visible = true end
+	sg.Enabled = true
+	sg.DisplayOrder = 1000
+	if pubFrame then pubFrame.Visible = (which == "pub") end
+	if fullFrame then fullFrame.Visible = (which == "full") end
 	addLine("ativo: " .. which)
-	addLine(state("público", pubSg, pubFrame))
-	addLine(state("completo", fullSg, fullFrame))
+	addLine(state("público", pubFrame))
+	addLine(state("completo", fullFrame))
 end
 
 pubBtn.MouseButton1Click:Connect(function() show("pub") end)
 fullBtn.MouseButton1Click:Connect(function() show("full") end)
 closeBtn.MouseButton1Click:Connect(function()
-	if fullSg then fullSg.Enabled = false end
-	if pubSg then pubSg.Enabled = false end
+	if pubFrame then pubFrame.Visible = false end
+	if fullFrame then fullFrame.Visible = false end
+	sg.Enabled = false
 	addLine("tudo fechado")
 end)
 
-addLine("completo: " .. (fullSg and "ok" or "não achou"))
-addLine("público: " .. (pubSg and pubSg.Name or "não achou"))
+addLine("público = frame CCPanel | completo = frame BG")
 notify("CC: toque em Público ou Completo")
