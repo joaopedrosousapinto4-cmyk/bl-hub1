@@ -1,4 +1,4 @@
--- v20: conta handlers dos hitboxes do BG e loga cliques neles. leve pra mobile
+-- v21: reabre CCPanel e BG, e loga toques nos hitboxes. leve pra mobile
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,7 +23,7 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v20"
+gui.Name = "CCDiag_v21"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -75,34 +75,54 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
-local function countConns(sig)
-	if not getconnections then return "sem getconnections" end
-	local ok, conns = pcall(getconnections, sig)
-	if not ok then return "erro" end
-	return tostring(#conns)
-end
-
 local sg = playerGui:FindFirstChild("CCPanel")
-local bg = sg and sg:FindFirstChild("BG")
-if not bg then
-	addLine("BG não encontrado")
+if not sg or not sg:IsA("ScreenGui") then
+	addLine("ScreenGui CCPanel não encontrado")
 	return
 end
 
-for _, d in ipairs(bg:GetDescendants()) do
-	if d.Name == "Hitbox" and d:IsA("TextButton") then
-		local name = d.Parent and d.Parent.Name or "?"
-		addLine(name .. " click=" .. countConns(d.MouseButton1Click) .. " act=" .. countConns(d.Activated))
+local panel = sg:FindFirstChild("CCPanel")
+local bg = sg:FindFirstChild("BG")
 
-		-- listener só de log, não altera o comportamento do jogo
-		d.MouseButton1Click:Connect(function()
-			addLine("[clique] " .. name)
-		end)
-		d.Activated:Connect(function()
-			addLine("[ativado] " .. name)
-		end)
+-- reabre e mantém aberto
+local function force()
+	sg.Enabled = true
+	if panel and panel:IsA("GuiObject") then panel.Visible = true end
+	if bg and bg:IsA("GuiObject") then bg.Visible = true end
+end
+
+force()
+addLine("CCPanel Enabled=" .. tostring(sg.Enabled))
+if bg then addLine("BG Visible=" .. tostring(bg.Visible)) end
+
+sg:GetPropertyChangedSignal("Enabled"):Connect(function()
+	if not sg.Enabled then sg.Enabled = true end
+end)
+if panel and panel:IsA("GuiObject") then
+	panel:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not panel.Visible then panel.Visible = true end
+	end)
+end
+if bg and bg:IsA("GuiObject") then
+	bg:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not bg.Visible then bg.Visible = true end
+	end)
+end
+
+-- log de toques nos hitboxes do BG
+if bg then
+	for _, d in ipairs(bg:GetDescendants()) do
+		if d.Name == "Hitbox" and d:IsA("TextButton") then
+			local name = d.Parent and d.Parent.Name or "?"
+			d.MouseButton1Click:Connect(function()
+				addLine("[clique] " .. name)
+			end)
+			d.Activated:Connect(function()
+				addLine("[ativado] " .. name)
+			end)
+		end
 	end
 end
 
-addLine("toque no Freecam e no Troll e veja o que aparece")
-notify("listeners ligados nos hitboxes")
+addLine("toque no Freecam e no Troll")
+notify("CC: menu reaberto")
