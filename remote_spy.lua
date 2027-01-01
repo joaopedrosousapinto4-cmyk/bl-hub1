@@ -1,4 +1,4 @@
--- v21: reabre CCPanel e BG, e loga toques nos hitboxes. leve pra mobile
+-- v22: alterna entre o Painel CC Público e o CCPanel completo. sem loops de reabertura
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,13 +23,13 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v21"
+gui.Name = "CCDiag_v22"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 260, 0, 190)
+frame.Size = UDim2.new(0, 260, 0, 220)
 frame.Position = UDim2.new(0, 10, 0.4, 0)
 frame.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
 frame.BorderSizePixel = 0
@@ -38,7 +38,7 @@ frame.Draggable = true
 frame.Parent = gui
 
 local logLabel = Instance.new("TextLabel")
-logLabel.Size = UDim2.new(1, -8, 1, -44)
+logLabel.Size = UDim2.new(1, -8, 0, 90)
 logLabel.Position = UDim2.new(0, 4, 0, 4)
 logLabel.BackgroundTransparency = 1
 logLabel.TextColor3 = Color3.fromRGB(80, 255, 140)
@@ -49,20 +49,28 @@ logLabel.TextYAlignment = Enum.TextYAlignment.Top
 logLabel.Text = ""
 logLabel.Parent = frame
 
-local copyBtn = Instance.new("TextButton")
-copyBtn.Size = UDim2.new(1, -8, 0, 30)
-copyBtn.Position = UDim2.new(0, 4, 1, -34)
-copyBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
-copyBtn.BorderSizePixel = 0
-copyBtn.TextColor3 = Color3.new(1, 1, 1)
-copyBtn.TextSize = 14
-copyBtn.Text = "Copiar log"
-copyBtn.Parent = frame
+local function makeBtn(text, x, y, w, color)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, w, 0, 30)
+	b.Position = UDim2.new(0, x, 0, y)
+	b.BackgroundColor3 = color
+	b.BorderSizePixel = 0
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.TextSize = 13
+	b.Text = text
+	b.Parent = frame
+	return b
+end
+
+local pubBtn = makeBtn("Público", 4, 100, 120, Color3.fromRGB(0, 120, 215))
+local fullBtn = makeBtn("Completo", 132, 100, 120, Color3.fromRGB(0, 120, 215))
+local closeBtn = makeBtn("Fechar tudo", 4, 136, 248, Color3.fromRGB(170, 40, 40))
+local copyBtn = makeBtn("Copiar log", 4, 180, 248, Color3.fromRGB(60, 60, 60))
 
 local lines = {}
 local function addLine(s)
 	table.insert(lines, s)
-	if #lines > 80 then table.remove(lines, 1) end
+	if #lines > 20 then table.remove(lines, 1) end
 	logLabel.Text = table.concat(lines, "\n")
 end
 
@@ -75,54 +83,38 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
-local sg = playerGui:FindFirstChild("CCPanel")
-if not sg or not sg:IsA("ScreenGui") then
-	addLine("ScreenGui CCPanel não encontrado")
-	return
-end
-
-local panel = sg:FindFirstChild("CCPanel")
-local bg = sg:FindFirstChild("BG")
-
--- reabre e mantém aberto
-local function force()
-	sg.Enabled = true
-	if panel and panel:IsA("GuiObject") then panel.Visible = true end
-	if bg and bg:IsA("GuiObject") then bg.Visible = true end
-end
-
-force()
-addLine("CCPanel Enabled=" .. tostring(sg.Enabled))
-if bg then addLine("BG Visible=" .. tostring(bg.Visible)) end
-
-sg:GetPropertyChangedSignal("Enabled"):Connect(function()
-	if not sg.Enabled then sg.Enabled = true end
-end)
-if panel and panel:IsA("GuiObject") then
-	panel:GetPropertyChangedSignal("Visible"):Connect(function()
-		if not panel.Visible then panel.Visible = true end
-	end)
-end
-if bg and bg:IsA("GuiObject") then
-	bg:GetPropertyChangedSignal("Visible"):Connect(function()
-		if not bg.Visible then bg.Visible = true end
-	end)
-end
-
--- log de toques nos hitboxes do BG
-if bg then
-	for _, d in ipairs(bg:GetDescendants()) do
-		if d.Name == "Hitbox" and d:IsA("TextButton") then
-			local name = d.Parent and d.Parent.Name or "?"
-			d.MouseButton1Click:Connect(function()
-				addLine("[clique] " .. name)
-			end)
-			d.Activated:Connect(function()
-				addLine("[ativado] " .. name)
-			end)
+-- acha os dois ScreenGuis
+local fullSg = playerGui:FindFirstChild("CCPanel")
+local pubSg
+for _, sg in ipairs(playerGui:GetChildren()) do
+	if sg:IsA("ScreenGui") and sg ~= fullSg then
+		for _, d in ipairs(sg:GetDescendants()) do
+			if d:IsA("TextLabel") and string.find(d.Text, "Público") then
+				pubSg = sg
+				break
+			end
 		end
 	end
+	if pubSg then break end
 end
 
-addLine("toque no Freecam e no Troll")
-notify("CC: menu reaberto")
+addLine("completo: " .. (fullSg and "ok" or "não achou"))
+addLine("público: " .. (pubSg and pubSg.Name or "não achou"))
+
+local function show(which)
+	if fullSg then fullSg.Enabled = (which == "full") end
+	if pubSg then pubSg.Enabled = (which == "pub") end
+	if fullSg then fullSg.DisplayOrder = (which == "full") and 1000 or 1 end
+	if pubSg then pubSg.DisplayOrder = (which == "pub") and 1000 or 1 end
+	addLine("ativo: " .. which)
+end
+
+pubBtn.MouseButton1Click:Connect(function() show("pub") end)
+fullBtn.MouseButton1Click:Connect(function() show("full") end)
+closeBtn.MouseButton1Click:Connect(function()
+	if fullSg then fullSg.Enabled = false end
+	if pubSg then pubSg.Enabled = false end
+	addLine("tudo fechado")
+end)
+
+notify("CC: use os botões pra alternar")
