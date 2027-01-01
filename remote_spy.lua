@@ -1,4 +1,4 @@
--- v15: libera só o ScreenGui e o Frame CCPanel. sem mexer nos filhos. leve pra mobile
+-- v18: libera o frame BG (menu com Freecam, Troll e dropdowns) e loga o estado
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -22,9 +22,8 @@ local function getParent()
 	return playerGui
 end
 
--- log mínimo com copiar
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v15"
+gui.Name = "CCDiag_v18"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -63,7 +62,7 @@ copyBtn.Parent = frame
 local lines = {}
 local function addLine(s)
 	table.insert(lines, s)
-	if #lines > 60 then table.remove(lines, 1) end
+	if #lines > 80 then table.remove(lines, 1) end
 	logLabel.Text = table.concat(lines, "\n")
 end
 
@@ -76,50 +75,35 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
--- estado do painel
-local function state(sg, panel)
-	local sc = panel and panel:FindFirstChildOfClass("UIScale")
-	return string.format("Enabled=%s | Visible=%s | Scale=%s | AbsSize=%d,%d",
-		tostring(sg.Enabled),
-		panel and tostring(panel.Visible) or "sem frame",
-		sc and tostring(sc.Scale) or "sem UIScale",
-		panel and panel.AbsoluteSize.X or 0,
-		panel and panel.AbsoluteSize.Y or 0)
-end
-
 local sg = playerGui:FindFirstChild("CCPanel")
 if not sg or not sg:IsA("ScreenGui") then
 	addLine("ScreenGui CCPanel não encontrado")
-	notify("CCPanel não encontrado")
 	return
 end
 
-local panel = sg:FindFirstChild("CCPanel")
-if panel and not panel:IsA("GuiObject") then panel = nil end
+local bg = sg:FindFirstChild("BG")
+if not bg or not bg:IsA("GuiObject") then
+	addLine("Frame BG não encontrado")
+	return
+end
 
-addLine("antes: " .. state(sg, panel))
+sg.Enabled = true
+addLine("antes BG: Visible=" .. tostring(bg.Visible))
+bg.Visible = true
 
-local function force()
-	sg.Enabled = true
-	if panel then
-		panel.Visible = true
-		local sc = panel:FindFirstChildOfClass("UIScale")
-		if sc and sc.Scale < 0.5 then sc.Scale = 1 end
+-- garante que o BG não seja escondido de novo
+bg:GetPropertyChangedSignal("Visible"):Connect(function()
+	if not bg.Visible then bg.Visible = true end
+end)
+
+-- botões que ficam dentro do BG
+local count = 0
+for _, d in ipairs(bg:GetDescendants()) do
+	if (d:IsA("TextButton") or d:IsA("ImageButton")) and d.Name ~= "Hitbox" then
+		count += 1
+		addLine(d.Name .. " Vis=" .. tostring(d.Visible) .. " Z=" .. d.ZIndex)
 	end
 end
-force()
 
--- reabre se o jogo esconder de novo, sem loop
-sg:GetPropertyChangedSignal("Enabled"):Connect(function()
-	if not sg.Enabled then sg.Enabled = true end
-end)
-if panel then
-	panel:GetPropertyChangedSignal("Visible"):Connect(function()
-		if not panel.Visible then panel.Visible = true end
-	end)
-end
-
-task.defer(function()
-	addLine("depois: " .. state(sg, panel))
-	notify("CCPanel liberado")
-end)
+addLine("depois BG: Visible=" .. tostring(bg.Visible) .. " | botões=" .. count)
+notify("BG liberado: " .. count .. " botões")
