@@ -1,4 +1,4 @@
--- v22: alterna entre o Painel CC Público e o CCPanel completo. sem loops de reabertura
+-- v23: alterna entre Público e Completo, liga Enabled e Visible, loga o estado
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,7 +23,7 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v22"
+gui.Name = "CCDiag_v23"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -83,7 +83,6 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
--- acha os dois ScreenGuis
 local fullSg = playerGui:FindFirstChild("CCPanel")
 local pubSg
 for _, sg in ipairs(playerGui:GetChildren()) do
@@ -98,15 +97,44 @@ for _, sg in ipairs(playerGui:GetChildren()) do
 	if pubSg then break end
 end
 
-addLine("completo: " .. (fullSg and "ok" or "não achou"))
-addLine("público: " .. (pubSg and pubSg.Name or "não achou"))
+-- o frame de cada painel: o filho de mesmo nome do ScreenGui, ou o primeiro GuiObject grande
+local function panelFrame(sg, preferred)
+	if not sg then return nil end
+	local f = preferred and sg:FindFirstChild(preferred)
+	if f and f:IsA("GuiObject") then return f end
+	for _, d in ipairs(sg:GetChildren()) do
+		if d:IsA("Frame") and d.Size.X.Scale > 0.3 then return d end
+	end
+	return nil
+end
+
+local fullFrame = panelFrame(fullSg, "CCPanel")
+local pubFrame = panelFrame(pubSg, nil)
+
+local function state(label, sg, f)
+	if not sg then return label .. ": não achou" end
+	return label .. ": Enabled=" .. tostring(sg.Enabled)
+		.. " Visible=" .. (f and tostring(f.Visible) or "sem frame")
+		.. " Abs=" .. (f and (f.AbsoluteSize.X .. "," .. f.AbsoluteSize.Y) or "-")
+end
 
 local function show(which)
-	if fullSg then fullSg.Enabled = (which == "full") end
-	if pubSg then pubSg.Enabled = (which == "pub") end
-	if fullSg then fullSg.DisplayOrder = (which == "full") and 1000 or 1 end
-	if pubSg then pubSg.DisplayOrder = (which == "pub") and 1000 or 1 end
+	local sgOn, fOn, sgOff, fOff
+	if which == "full" then
+		sgOn, fOn, sgOff, fOff = fullSg, fullFrame, pubSg, pubFrame
+	else
+		sgOn, fOn, sgOff, fOff = pubSg, pubFrame, fullSg, fullFrame
+	end
+	if sgOff then sgOff.Enabled = false end
+	if fOff then fOff.Visible = false end
+	if sgOn then
+		sgOn.Enabled = true
+		sgOn.DisplayOrder = 1000
+	end
+	if fOn then fOn.Visible = true end
 	addLine("ativo: " .. which)
+	addLine(state("público", pubSg, pubFrame))
+	addLine(state("completo", fullSg, fullFrame))
 end
 
 pubBtn.MouseButton1Click:Connect(function() show("pub") end)
@@ -117,4 +145,6 @@ closeBtn.MouseButton1Click:Connect(function()
 	addLine("tudo fechado")
 end)
 
-notify("CC: use os botões pra alternar")
+addLine("completo: " .. (fullSg and "ok" or "não achou"))
+addLine("público: " .. (pubSg and pubSg.Name or "não achou"))
+notify("CC: toque em Público ou Completo")
