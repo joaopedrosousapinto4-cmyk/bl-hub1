@@ -1,6 +1,7 @@
--- teste mínimo: FullFlow + copiar + trocar painel
+-- lê os dados do jogador (StatsService.GetPlayerData) e mostra as chaves
+local RS = game:GetService("ReplicatedStorage")
 local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
-local rf = game:GetService("ReplicatedStorage").Packages.Knit.Services.CCPanelService.RF.FullFlow
+local rf = RS.Packages.Knit.Services.StatsService.RF.GetPlayerData
 
 local gui = Instance.new("ScreenGui")
 gui.ResetOnSpawn = false
@@ -14,37 +15,32 @@ local function btn(text, y)
     b.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
     b.TextColor3 = Color3.new(1, 1, 1)
     b.TextSize = 14
+    b.TextWrapped = true
     b.Text = text
     b.Parent = gui
     return b
 end
 
-local bTest = btn("FullFlow", 0)
+local bRead = btn("Ler dados", 0)
 local bCopy = btn("Copiar", 44)
-local bSwap = btn("Trocar painel", 88)
 
 local last = ""
-bTest.MouseButton1Click:Connect(function()
+bRead.MouseButton1Click:Connect(function()
     local ok, res = pcall(rf.InvokeServer, rf)
-    last = "ok=" .. tostring(ok) .. " -> " .. tostring(res)
-    bTest.Text = last
+    if ok and type(res) == "table" then
+        local keys = {}
+        for k, v in pairs(res) do
+            table.insert(keys, tostring(k) .. "=" .. tostring(v))
+        end
+        last = table.concat(keys, "\n")
+    else
+        last = "ok=" .. tostring(ok) .. " -> " .. tostring(res)
+    end
+    bRead.Text = string.sub(last, 1, 120)
 end)
 
 bCopy.MouseButton1Click:Connect(function()
     pcall(setclipboard, last)
     bCopy.Text = "Copiado"
     task.delay(1, function() bCopy.Text = "Copiar" end)
-end)
-
-local showFull = false
-bSwap.MouseButton1Click:Connect(function()
-    showFull = not showFull
-    for _, d in ipairs(pg:GetDescendants()) do
-        if d.Name == "CCPanel" and d:IsA("GuiObject") then
-            d.Visible = not showFull
-        elseif d.Name == "BG" and d:IsA("GuiObject") then
-            d.Visible = showFull
-        end
-    end
-    bSwap.Text = showFull and "Painel: completo" or "Painel: público"
 end)
