@@ -1,8 +1,7 @@
--- v13: leve pra mobile. log arrastável, minimizável, fechável e reabrível
+-- v14: diagnóstico leve do CCPanel. loga propriedades e força o frame a aparecer
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
-local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -12,11 +11,6 @@ local function notify(msg)
 	end)
 end
 
-local function isCC(name)
-	return string.find(name, "%f[%w]CC%f[%W]") ~= nil or string.find(name, "CCPanel", 1, true) ~= nil
-end
-
--- pai da UI: CoreGui se o executor deixar, senão PlayerGui
 local function getParent()
 	local ok, core = pcall(function() return game:GetService("CoreGui") end)
 	if ok and core then
@@ -28,9 +22,9 @@ local function getParent()
 	return playerGui
 end
 
--- UI
+-- UI de log
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCLog_v13"
+gui.Name = "CCDiag_v14"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -44,52 +38,17 @@ frame.Active = true
 frame.Draggable = true
 frame.Parent = gui
 
-local header = Instance.new("TextLabel")
-header.Size = UDim2.new(1, 0, 0, 26)
-header.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
-header.BorderSizePixel = 0
-header.Text = "CC log"
-header.TextColor3 = Color3.new(1, 1, 1)
-header.TextSize = 14
-header.Parent = frame
-
-local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 26, 0, 26)
-closeBtn.Position = UDim2.new(1, -26, 0, 0)
-closeBtn.BackgroundColor3 = Color3.fromRGB(170, 40, 40)
-closeBtn.BorderSizePixel = 0
-closeBtn.Text = "X"
-closeBtn.TextColor3 = Color3.new(1, 1, 1)
-closeBtn.TextSize = 14
-closeBtn.Parent = frame
-
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 26, 0, 26)
-minBtn.Position = UDim2.new(1, -52, 0, 0)
-minBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
-minBtn.BorderSizePixel = 0
-minBtn.Text = "-"
-minBtn.TextColor3 = Color3.new(1, 1, 1)
-minBtn.TextSize = 14
-minBtn.Parent = frame
-
-local body = Instance.new("Frame")
-body.Size = UDim2.new(1, 0, 1, -26)
-body.Position = UDim2.new(0, 0, 0, 26)
-body.BackgroundTransparency = 1
-body.Parent = frame
-
 local logLabel = Instance.new("TextLabel")
 logLabel.Size = UDim2.new(1, -8, 1, -44)
 logLabel.Position = UDim2.new(0, 4, 0, 4)
 logLabel.BackgroundTransparency = 1
 logLabel.TextColor3 = Color3.fromRGB(80, 255, 140)
-logLabel.TextSize = 12
+logLabel.TextSize = 11
 logLabel.TextWrapped = true
 logLabel.TextXAlignment = Enum.TextXAlignment.Left
 logLabel.TextYAlignment = Enum.TextYAlignment.Top
-logLabel.Text = "aguardando..."
-logLabel.Parent = body
+logLabel.Text = ""
+logLabel.Parent = frame
 
 local copyBtn = Instance.new("TextButton")
 copyBtn.Size = UDim2.new(1, -8, 0, 30)
@@ -99,50 +58,13 @@ copyBtn.BorderSizePixel = 0
 copyBtn.TextColor3 = Color3.new(1, 1, 1)
 copyBtn.TextSize = 14
 copyBtn.Text = "Copiar log"
-copyBtn.Parent = body
+copyBtn.Parent = frame
 
--- botão pra reabrir depois de fechar
-local reopenBtn = Instance.new("TextButton")
-reopenBtn.Size = UDim2.new(0, 50, 0, 30)
-reopenBtn.Position = UDim2.new(0, 10, 0.4, 0)
-reopenBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
-reopenBtn.BorderSizePixel = 0
-reopenBtn.TextColor3 = Color3.new(1, 1, 1)
-reopenBtn.TextSize = 14
-reopenBtn.Text = "CC"
-reopenBtn.Visible = false
-reopenBtn.Parent = gui
-
--- estado
-local found = setmetatable({}, {__mode = "k"})
 local lines = {}
-local count = 0
-local alive = true
-
-local function addLine(line)
-	table.insert(lines, line)
-	if #lines > 100 then table.remove(lines, 1) end
+local function addLine(s)
+	table.insert(lines, s)
 	logLabel.Text = table.concat(lines, "\n")
 end
-
--- controles
-local minimized = false
-minBtn.MouseButton1Click:Connect(function()
-	minimized = not minimized
-	body.Visible = not minimized
-	frame.Size = minimized and UDim2.new(0, 260, 0, 26) or UDim2.new(0, 260, 0, 190)
-	minBtn.Text = minimized and "+" or "-"
-end)
-
-closeBtn.MouseButton1Click:Connect(function()
-	frame.Visible = false
-	reopenBtn.Visible = true
-end)
-
-reopenBtn.MouseButton1Click:Connect(function()
-	frame.Visible = true
-	reopenBtn.Visible = false
-end)
 
 copyBtn.MouseButton1Click:Connect(function()
 	local full = table.concat(lines, "\n")
@@ -153,43 +75,55 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
--- liberação
-local function watch(obj, prop, fix)
-	local conn
-	conn = obj:GetPropertyChangedSignal(prop):Connect(function()
-		if not alive then conn:Disconnect() return end
-		if obj.Parent and not obj[prop] then
-			obj[prop] = fix
-		end
-	end)
+-- acha o CCPanel
+local panel = playerGui:FindFirstChild("CCPanel")
+if not panel then
+	addLine("CCPanel não encontrado")
+	notify("CCPanel não encontrado")
+	return
 end
 
-local function track(d)
-	if not alive then return end
-	if not isCC(d.Name) then return end
-	if found[d] then return end
-	found[d] = true
-	count += 1
+-- despeja propriedades de visibilidade
+local function dump(obj)
+	local p = {obj.ClassName, obj:GetFullName():match("[^%.]+$") or obj.Name}
+	if obj:IsA("ScreenGui") then
+		table.insert(p, "Enabled=" .. tostring(obj.Enabled))
+	end
+	if obj:IsA("GuiObject") then
+		table.insert(p, "Visible=" .. tostring(obj.Visible))
+		table.insert(p, "Size=" .. tostring(obj.Size))
+		table.insert(p, "Pos=" .. tostring(obj.Position))
+		table.insert(p, "AbsSize=" .. tostring(obj.AbsoluteSize))
+		table.insert(p, "BgT=" .. tostring(obj.BackgroundTransparency))
+		table.insert(p, "ZIndex=" .. tostring(obj.ZIndex))
+	end
+	addLine(table.concat(p, " | "))
+end
 
-	local path = d:GetFullName()
-	if d:IsA("ScreenGui") then
-		d.Enabled = true
-		watch(d, "Enabled", true)
-		addLine("[" .. count .. "] ScreenGui " .. path)
-	elseif d:IsA("GuiObject") then
+addLine("-- antes")
+dump(panel)
+for _, d in ipairs(panel:GetDescendants()) do dump(d) end
+
+-- força o que estiver escondido
+panel.Enabled = true
+for _, d in ipairs(panel:GetDescendants()) do
+	if d:IsA("GuiObject") then
 		d.Visible = true
 		d.Active = true
-		watch(d, "Visible", true)
-		addLine("[" .. count .. "] " .. d.ClassName .. " " .. path)
-	else
-		addLine("[" .. count .. "] " .. d.ClassName .. " " .. path)
+		if d.BackgroundTransparency >= 1 and d:IsA("Frame") then
+			d.BackgroundTransparency = 0
+		end
+		if d.Size.X.Scale == 0 and d.Size.X.Offset == 0 then
+			d.Size = UDim2.new(0, 300, 0, 200)
+		end
+		if d.Parent == panel or d.Parent:IsA("ScreenGui") then
+			d.AnchorPoint = Vector2.new(0.5, 0.5)
+			d.Position = UDim2.new(0.5, 0, 0.5, 0)
+		end
+		d.ZIndex = math.max(d.ZIndex, 10)
 	end
 end
 
-for _, d in ipairs(playerGui:GetDescendants()) do
-	track(d)
-end
-local conn = playerGui.DescendantAdded:Connect(track)
-
-if count == 0 then addLine("nenhum objeto com 'cc' no nome") end
-notify("CC: " .. count .. " objetos liberados")
+addLine("-- depois")
+dump(panel)
+notify("CCPanel forçado. veja o log")
