@@ -1,7 +1,8 @@
--- lê os dados do jogador (StatsService.GetPlayerData) e mostra as chaves
+-- lê um nível das tabelas de desbloqueio do StatsService
 local RS = game:GetService("ReplicatedStorage")
 local pg = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
 local rf = RS.Packages.Knit.Services.StatsService.RF.GetPlayerData
+local wanted = {"Gamepasses", "BlackMarketFlags", "Customization", "Boosts"}
 
 local gui = Instance.new("ScreenGui")
 gui.ResetOnSpawn = false
@@ -21,22 +22,29 @@ local function btn(text, y)
     return b
 end
 
-local bRead = btn("Ler dados", 0)
+local bRead = btn("Ler tabelas", 0)
 local bCopy = btn("Copiar", 44)
-
 local last = ""
+
 bRead.MouseButton1Click:Connect(function()
     local ok, res = pcall(rf.InvokeServer, rf)
-    if ok and type(res) == "table" then
-        local keys = {}
-        for k, v in pairs(res) do
-            table.insert(keys, tostring(k) .. "=" .. tostring(v))
-        end
-        last = table.concat(keys, "\n")
+    if not ok or type(res) ~= "table" then
+        last = "falhou: " .. tostring(res)
     else
-        last = "ok=" .. tostring(ok) .. " -> " .. tostring(res)
+        local out = {}
+        for _, name in ipairs(wanted) do
+            local t = res[name]
+            if type(t) == "table" then
+                for k, v in pairs(t) do
+                    table.insert(out, name .. "." .. tostring(k) .. "=" .. tostring(v))
+                end
+            else
+                table.insert(out, name .. "=" .. tostring(t))
+            end
+        end
+        last = table.concat(out, "\n")
     end
-    bRead.Text = string.sub(last, 1, 120)
+    bRead.Text = "Lido (" .. tostring(#last) .. " chars)"
 end)
 
 bCopy.MouseButton1Click:Connect(function()
