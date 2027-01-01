@@ -1,4 +1,4 @@
--- v19: lista os Hitbox do BG com o frame pai e o tamanho, pra ver quais são clicáveis
+-- v20: conta handlers dos hitboxes do BG e loga cliques neles. leve pra mobile
 
 local Players = game:GetService("Players")
 local StarterGui = game:GetService("StarterGui")
@@ -23,7 +23,7 @@ local function getParent()
 end
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "CCDiag_v19"
+gui.Name = "CCDiag_v20"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 999999
 gui.Parent = getParent()
@@ -75,6 +75,13 @@ copyBtn.MouseButton1Click:Connect(function()
 	task.delay(1.5, function() copyBtn.Text = "Copiar log" end)
 end)
 
+local function countConns(sig)
+	if not getconnections then return "sem getconnections" end
+	local ok, conns = pcall(getconnections, sig)
+	if not ok then return "erro" end
+	return tostring(#conns)
+end
+
 local sg = playerGui:FindFirstChild("CCPanel")
 local bg = sg and sg:FindFirstChild("BG")
 if not bg then
@@ -82,15 +89,20 @@ if not bg then
 	return
 end
 
-local count = 0
 for _, d in ipairs(bg:GetDescendants()) do
-	if d.Name == "Hitbox" and d:IsA("GuiButton") then
-		count += 1
-		local parentName = d.Parent and d.Parent.Name or "?"
-		local visibleChain = d.Visible and d.Parent.Visible
-		addLine(parentName .. " Vis=" .. tostring(visibleChain) .. " Abs=" .. d.AbsoluteSize.X .. "," .. d.AbsoluteSize.Y)
+	if d.Name == "Hitbox" and d:IsA("TextButton") then
+		local name = d.Parent and d.Parent.Name or "?"
+		addLine(name .. " click=" .. countConns(d.MouseButton1Click) .. " act=" .. countConns(d.Activated))
+
+		-- listener só de log, não altera o comportamento do jogo
+		d.MouseButton1Click:Connect(function()
+			addLine("[clique] " .. name)
+		end)
+		d.Activated:Connect(function()
+			addLine("[ativado] " .. name)
+		end)
 	end
 end
 
-addLine("hitboxes: " .. count)
-notify("CC: " .. count .. " hitboxes no BG")
+addLine("toque no Freecam e no Troll e veja o que aparece")
+notify("listeners ligados nos hitboxes")
